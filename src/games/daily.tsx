@@ -4,7 +4,7 @@ import { Icon } from '../ui/Icon';
 import { useShapes } from '../data/useAtlas';
 import { loadHiCountries, type AtlasData, type City, type Country, type Geo, type LonLat } from '../data/atlas';
 import { items } from '../data/sets';
-import { seeded, pick, sample } from '../lib/rand';
+import { seeded, pick, sample, shuffle } from '../lib/rand';
 import { km, bearing, distShapes, fmtKm, fmtNum } from '../map/geo';
 import { merge, GOOD, HI } from '../map/scenes';
 import type { MapHandle, Pin } from '../map/MapView';
@@ -34,9 +34,20 @@ function useDaily<T>(game: string, cfg: GameProps['cfg'], init: T) {
   return { st, save, loaded };
 }
 
+const REGION_SHORT: Record<string, string> = {
+  'Australia and New Zealand': 'Australasia',
+  'South-Eastern Asia': 'SE Asia',
+  'Southeast Europe': 'SE Europe',
+};
+/** Short region names that fit a narrow cell: "Southern Asia" becomes "S. Asia". */
+const shortRegion = (s: string) => REGION_SHORT[s] ?? s.replace(/^(North|South|East|West)ern /, (_, d: string) => d[0] + '. ');
+
 function mystery(data: AtlasData, game: string, cfg: GameProps['cfg']) {
   const pool = data.countries.filter((c) => c.main && c.area > 2000);
-  return pick(pool, seeded(cfg.daily ? `${game}:${cfg.daily}` : cfg.seed));
+  if (!cfg.daily) return pick(pool, seeded(cfg.seed));
+  // One shuffle per day, so the three mystery-country puzzles never share an answer.
+  const order = shuffle(pool, seeded(`mystery:${cfg.daily}`));
+  return order[Math.max(0, ['bearing', 'warmer', 'clues'].indexOf(game))];
 }
 
 async function share(text: string): Promise<string> {
@@ -189,6 +200,8 @@ export function Warmer({ cfg, data, exit, again }: GameProps) {
       }),
     [dist],
   );
+  const lastG = st.guesses[st.guesses.length - 1];
+  const awayText = (d: number) => (d <= 0 ? 'touching it' : fmtKm(d) + ' away');
   const guess = (c: Country) => {
     if (won) return;
     if (st.guesses.some((g) => g.id === c.id)) return setBad(`You already tried ${c.name}`);
@@ -196,7 +209,8 @@ export function Warmer({ cfg, data, exit, again }: GameProps) {
     const gs = [...st.guesses, { id: c.id }];
     const w = c.id === target.id;
     save({ guesses: gs }, w, w, w ? `Found in ${gs.length} guesses` : `${gs.length} guesses so far`);
-    map.current?.flyTo(c.at, map.current.view().zoom, 600);
+    const z = map.current?.view().zoom ?? 1;
+    map.current?.flyTo(c.at, w ? Math.max(z, 3) : z, w ? 900 : 600);
   };
   const sorted = [...st.guesses].filter((g) => g.id !== target.id).sort((a, b) => (dist.get(a.id) ?? 0) - (dist.get(b.id) ?? 0));
   const closest = sorted[0];
@@ -213,7 +227,7 @@ export function Warmer({ cfg, data, exit, again }: GameProps) {
           </EndFooter>
         ) : loaded ? (
           <>
-            {bad ? <div className="flash bad">{bad}</div> : closest ? <div className="flash">Warmest so far: <b>{ids.get(closest.id)!.name}</b>, {dist.get(closest.id)! <= 0 ? 'touching it' : fmtKm(dist.get(closest.id)!) + ' away'}</div> : null}
+            {bad ? <div className="flash bad">{bad}</div> : closest ? <div className="flash"><span>{lastG && lastG.id !== closest.id && <><b>{ids.get(lastG.id)!.name}</b> is {awayText(dist.get(lastG.id)!)}. </>}Warmest so far: <b>{ids.get(closest.id)!.name}</b>, {awayText(dist.get(closest.id)!)}</span></div> : null}
             <AnswerBox pool={countryPool(data)} placeholder="Guess a country" onSubmit={(it, raw) => (it ? guess(it.country!) : setBad(`No country called “${raw.trim()}”`))} />
           </>
         ) : null
@@ -299,7 +313,7 @@ export function Clues({ cfg, data, exit, again }: GameProps) {
         {rows.map((r) => (
           <div key={r.c.id} className={'cr' + (r.hit ? ' hit' : '')} role="row">
             <span className="nm">{r.c.name}</span>
-            <span className={'cell ' + (r.region === 'same' ? 'g' : r.region === 'near' ? 'y' : 'n')} aria-label={r.region === 'same' ? 'Same region' : r.region === 'near' ? 'Same continent' : 'Different region'}>{r.c.subregion.replace('ern ', '. ').replace('Southern', 'S.').slice(0, 14)}</span>
+            <span className={'cell ' + (r.region === 'same' ? 'g' : r.region === 'near' ? 'y' : 'n')} aria-label={r.region === 'same' ? 'Same region' : r.region === 'near' ? 'Same continent' : 'Different region'}>{shortRegion(r.c.subregion)}</span>
             <span className={'cell ' + (r.pop === 'same' ? 'g' : 'n')} aria-label={`People ${r.pop}`}>{r.pop === 'same' ? '=' : r.pop === 'up' ? '↑' : '↓'} <small>{fmtNum(r.c.pop)}</small></span>
             <span className={'cell ' + (r.area === 'same' ? 'g' : 'n')} aria-label={`Area ${r.area}`}>{r.area === 'same' ? '=' : r.area === 'up' ? '↑' : '↓'} <small>{fmtNum(r.c.area)}</small></span>
             <span className={'cell ' + (r.coast ? 'g' : 'n')} aria-label={r.coast ? 'Coast matches' : 'Coast differs'}>{r.c.landlocked ? 'None' : 'Yes'}</span>
@@ -317,6 +331,7 @@ export function FiveTaps({ cfg, data, exit, again }: GameProps) {
   const { st, save, loaded } = useDaily<{ taps: (LonLat | null)[] }>('five-taps', cfg, { taps: [] });
   const [pin, setPin] = useState<LonLat | null>(null);
   const [show, setShow] = useState(false);
+  const tapMap = useRef<MapHandle>(null);
   const i = st.taps.length;
   const done = i >= 5 && !show;
   const scores = st.taps.map((t, k) => (t ? pinScore(km(t, cities[k].at), 400) : 0));
@@ -344,13 +359,15 @@ export function FiveTaps({ cfg, data, exit, again }: GameProps) {
     return merge({ borders: true, pins, lines });
   }, [pin, show, st.taps, done]);
   if (!loaded) return <GameFrame title="Five Taps" onClose={exit}><div className="center" style={{ flex: 1 }}><div className="spin" /></div></GameFrame>;
-  const cur = cities[Math.min(i, 4)];
+  // While the last answer shows, keep naming that city, not the next one.
+  const cur = show && i > 0 ? cities[i - 1] : cities[Math.min(i, 4)];
   const confirm = () => {
     if (!pin) return;
     const taps = [...st.taps, pin];
     const tot = taps.reduce((a, t, k) => a + (t ? pinScore(km(t, cities[k].at), 400) : 0), 0);
     save({ taps }, taps.length >= 5, true, `${tot} of 500 points`);
     setShow(true);
+    tapMap.current?.fitPoints(pin, cities[taps.length - 1].at);
   };
   const last = i > 0 ? { c: cities[i - 1], d: st.taps[i - 1] ? km(st.taps[i - 1]!, cities[i - 1].at) : 0, s: scores[i - 1] } : null;
   const ids = byId(data);
@@ -382,8 +399,8 @@ export function FiveTaps({ cfg, data, exit, again }: GameProps) {
         )
       }
     >
-      <Prompt q={done ? 'Your five taps' : `${cur.name}, ${ids.get(cur.country)?.name}`} hint={done ? undefined : `City ${Math.min(i + (show ? 0 : 1), 5)} of 5 · up to 100 points`} />
-      <GameMap scene={scene} onTap={(p) => !show && !done && setPin(p)} label="World map for placing pins" />
+      <Prompt q={done ? 'Your five taps' : `${cur.name}, ${ids.get(cur.country)?.name}`} hint={done ? undefined : `City ${Math.min(show ? i : i + 1, 5)} of 5 · up to 100 points`} />
+      <GameMap ref={tapMap} scene={scene} onTap={(p) => !show && !done && setPin(p)} label="World map for placing pins" />
     </GameFrame>
   );
 }
