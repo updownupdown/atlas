@@ -25,14 +25,14 @@ export interface Article {
   title: string;
   description?: string;
   extract: string;
-  image?: { src: string; w: number; h: number };
+  image?: { src: string; fallback?: string; w: number; h: number };
   url: string;
   sections: { title: string; body: Block[] }[];
 }
 export type Block = { kind: 'p'; text: string } | { kind: 'h'; text: string };
 
 const API = 'https://en.wikipedia.org';
-const SKIP = /^(see also|references|notes|external links|further reading|sources|bibliography|citations|footnotes|gallery|explanatory notes|works cited|notes and references)$/i;
+const SKIP = /^(see also|notes|external links|further reading|bibliography|footnotes|gallery|explanatory notes|works cited)$|references|sources|citations/i;
 const cache = new Map<string, Promise<Article | null>>();
 
 interface Summary {
@@ -109,13 +109,14 @@ export function loadArticle(name: string, hint?: Hint, exact?: boolean): Promise
       }
       if (!s || s.type === 'disambiguation' || !s.extract) return null;
       const sections = await getSections(s.title).catch(() => []);
-      const img = s.originalimage && s.originalimage.width <= 1200 ? s.originalimage : s.thumbnail;
+      // Wikimedia only serves thumbnails at its standard widths, so a large
+      // image asks for the 960px step (sharp on a phone) and keeps the small
+      // thumbnail as a fallback.
+      const o = s.originalimage, t = s.thumbnail;
       let image: Article['image'];
-      if (img) {
-        // ask for a 640px copy of large images, which is plenty for a phone
-        const src = s.thumbnail && s.originalimage && s.originalimage.width > 1200 ? s.thumbnail.source.replace(/\/\d+px-/, '/640px-') : img.source;
-        image = { src, w: img.width, h: img.height };
-      }
+      if (o && o.width <= 1280) image = { src: o.source, fallback: t?.source, w: o.width, h: o.height };
+      else if (o && t && /\/\d+px-/.test(t.source)) image = { src: t.source.replace(/\/\d+px-/, '/960px-'), fallback: t.source, w: o.width, h: o.height };
+      else if (t) image = { src: t.source, w: t.width, h: t.height };
       return {
         title: s.title,
         description: s.description,

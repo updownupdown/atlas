@@ -102,7 +102,16 @@ function WikiSheet({ ask, onClose }: { ask: Ask; onClose: () => void }) {
             <>
               {a.image && (
                 <div className="wikiimg" style={{ aspectRatio: `${a.image.w} / ${a.image.h}` }}>
-                  <img src={a.image.src} alt="" loading="eager" />
+                  <img
+                    src={a.image.src}
+                    alt=""
+                    loading="eager"
+                    onError={(e) => {
+                      const el = e.currentTarget;
+                      if (a.image?.fallback && el.src !== a.image.fallback) el.src = a.image.fallback;
+                      else (el.parentElement as HTMLElement).style.display = 'none';
+                    }}
+                  />
                 </div>
               )}
               {paras(a.extract).map((p, i) => (
