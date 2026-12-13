@@ -1,0 +1,341 @@
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { Rating } from 'ts-fsrs';
+import { GameFrame, Prompt, Feedback, AnswerBox, Choices, Flag } from '../ui/kit';
+import { Icon } from '../ui/Icon';
+import { useShapes } from '../data/useAtlas';
+import { setDef, type Item } from '../data/sets';
+import { record } from '../store/progress';
+import { useSettings } from '../store/settings';
+import { seeded, choiceList } from '../lib/rand';
+import { matches } from '../data/match';
+import { merge, highlight, GOOD, BAD, HI } from '../map/scenes';
+import type { MapHandle } from '../map/MapView';
+import { GameMap, itemBox, poolScene, resolveTap, unionBox } from './mapkit';
+import { poolFor, roundItems, useRound, Summary, itemRegion, type GameProps, type Result } from './common';
+
+const NOUN: Record<string, string> = {
+  countries: 'country', capitals: 'capital', flags: 'country', provinces: 'province or state', seas: 'sea', straits: 'strait', lakes: 'lake', rivers: 'river', ranges: 'mountain range', islands: 'island or peninsula', deserts: 'desert or plain', cities: 'city',
+};
+
+/* ------------------------------------------------------------ Name Them All */
+
+export function NameAll({ cfg, data, exit, again }: GameProps) {
+  const pool = useMemo(() => poolFor(data, cfg), [data, cfg]);
+  const [found, setFound] = useState<Set<string>>(new Set());
+  const [state, setState] = useState<'good' | 'bad' | undefined>();
+  const [last, setLast] = useState<string>('');
+  const [gaveUp, setGaveUp] = useState(false);
+  const [t0] = useState(Date.now());
+  const [now, setNow] = useState(Date.now());
+  const map = useRef<MapHandle>(null);
+  const done = gaveUp || found.size === pool.length;
+  useEffect(() => {
+    if (done) return;
+    const t = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(t);
+  }, [done]);
+  const secs = Math.floor((now - t0) / 1000);
+  const clock = `${Math.floor(secs / 60)}:${String(secs % 60).padStart(2, '0')}`;
+  const scene = useMemo(() => merge(poolScene(pool, data, (it) => (found.has(it.key) ? GOOD : gaveUp ? BAD : undefined))), [pool, found, gaveUp, data]);
+  const remaining = useMemo(() => pool.filter((p) => !found.has(p.key)), [pool, found]);
+
+  const submit = (_it: Item | null, raw: string) => {
+    const exact = remaining.filter((p) => matches(raw, p, false));
+    const hits = exact.length ? exact : remaining.filter((p) => matches(raw, p));
+    if (hits.length) {
+      const nf = new Set(found);
+      hits.forEach((h) => nf.add(h.key));
+      setFound(nf);
+      setState('good');
+      setLast(hits.map((h) => h.name).join(', '));
+      if (hits.length === 1 && hits[0].shape !== 'country') map.current?.fitBox(itemBox(hits[0], 600));
+    } else {
+      const already = pool.find((p) => found.has(p.key) && matches(raw, p));
+      setState('bad');
+      setLast(already ? `${already.name} is already on the map` : '');
+    }
+    setTimeout(() => setState(undefined), 600);
+  };
+
+  if (done && gaveUp) {
+    const results: Result[] = pool.map((p) => ({ name: p.name, ok: found.has(p.key) })).sort((a, b) => Number(b.ok) - Number(a.ok));
+    return <Summary title="Name Them All" results={results} exit={exit} again={again} score={{ value: `${found.size} of ${pool.length}`, label: `Named in ${clock}` }} />;
+  }
+  const label = `${setDef(cfg.set).label}${cfg.region ? ' of ' + cfg.region : ''}`;
+  return (
+    <GameFrame
+      title={label}
+      meta={<span className="num">{found.size}/{pool.length} · {clock}</span>}
+      progress={found.size / pool.length}
+      onClose={exit}
+      fixed
+      footer={
+        done ? (
+          <>
+            <Feedback tone="good" icon="trophy">All {pool.length} named in <b>{clock}</b></Feedback>
+            <div className="row">
+              <button className="btn ghost" onClick={exit}>Done</button>
+              <button className="btn" onClick={again}><Icon name="refresh" /> Play again</button>
+            </div>
+          </>
+        ) : (
+          <>
+            {last && <div className={'flash ' + (state ?? '')}>{state === 'good' ? <Icon name="check" size={18} /> : null}{last}</div>}
+            <AnswerBox pool={remaining} onSubmit={submit} state={state} placeholder={`Name a ${NOUN[cfg.set]}`} extra={<button className="btn ghost" style={{ padding: '0 14px' }} onClick={() => setGaveUp(true)}>Give up</button>} />
+          </>
+        )
+      }
+    >
+      <GameMap ref={map} scene={scene} box={unionBox(pool)} label="Map of the places you have named" />
+    </GameFrame>
+  );
+}
+
+/* ------------------------------------------------------------ Find It */
+
+export function FindIt({ cfg, data, exit, again }: GameProps) {
+  const shapes = useShapes();
+  const [qs] = useState(() => roundItems(data, cfg, seeded(cfg.seed)));
+  const pool = useMemo(() => poolFor(data, cfg), [data, cfg]);
+  const r = useRound(qs);
+  const [tapped, setTapped] = useState<Item | null>(null);
+  const [tries, setTries] = useState(0);
+  const [hits, setHits] = useState<Map<string, boolean>>(new Map());
+  const map = useRef<MapHandle>(null);
+  const box = useMemo(() => (cfg.region ? unionBox(pool) : null), [pool, cfg.region]);
+
+  const scene = useMemo(() => {
+    const base = poolScene(pool, data, (it) => {
+      const h = hits.get(it.key);
+      return h === undefined ? undefined : h ? '#86C5B6' : '#F2C46D';
+    });
+    const parts = [base];
+    if (r.result && r.q) {
+      parts.push(highlight(r.q, r.result.ok ? GOOD : HI, { label: true }));
+      if (tapped && !r.result.ok && tapped.key !== r.q.key) parts.push(highlight(tapped, BAD));
+    } else if (tapped && r.q) parts.push(highlight(tapped, BAD));
+    return merge(...parts);
+  }, [pool, data, hits, r.result, r.q, tapped]);
+
+  if (r.done) return <Summary title="Find It" results={r.results} exit={exit} again={again} />;
+  const q = r.q!;
+  const finish = (ok: boolean, grade?: 1 | 2 | 3 | 4) => {
+    record(q.key, ok, grade);
+    setHits((h) => new Map(h).set(q.key, ok));
+    r.answer({ name: q.name, ok });
+    if (!ok) setTimeout(() => map.current?.fitBox(itemBox(q, 900)), 250);
+    else setTimeout(() => advance(), 900);
+  };
+  const advance = () => {
+    setTapped(null);
+    setTries(0);
+    r.next();
+  };
+  const onTap = (p: [number, number], hit: string | undefined) => {
+    if (r.result) return;
+    const { it } = resolveTap(p, hit, pool, shapes, map.current?.view().zoom ?? 1);
+    if (!it) return;
+    if (it.key === q.key) finish(true, tries === 0 ? Rating.Good : Rating.Hard);
+    else {
+      setTapped(it);
+      // one more go before the answer is shown
+      if (tries >= 1) finish(false);
+      else setTries(1);
+    }
+  };
+  const noun = NOUN[cfg.set];
+  return (
+    <GameFrame
+      title="Find It"
+      meta={<span className="num">{r.i + 1} / {r.total}</span>}
+      progress={r.progress}
+      onClose={exit}
+      fixed
+      footer={
+        r.result ? (
+          <>
+            <Feedback tone={r.result.ok ? 'good' : 'bad'}>
+              {r.result.ok ? <>That's <b>{q.name}</b></> : <><b>{q.name}</b> is shown in orange{tapped ? <>. You tapped {tapped.name}</> : null}</>}
+            </Feedback>
+            {!r.result.ok && <button className="btn block" onClick={advance}>Next <Icon name="next" /></button>}
+          </>
+        ) : (
+          <>
+            {tapped && <Feedback tone="bad">That's {tapped.name}. One more try</Feedback>}
+            <button className="btn ghost block" onClick={() => finish(false)}>Show me</button>
+          </>
+        )
+      }
+    >
+      <Prompt q={<>Find {q.name}</>} hint={cfg.set === 'capitals' ? `Capital of ${q.country?.name}` : `Tap the ${noun} on the map`} />
+      <GameMap ref={map} scene={scene} onTap={onTap} box={box} label={`Map. Find ${q.name}`} />
+    </GameFrame>
+  );
+}
+
+/* ------------------------------------------------------------ shared answer step */
+
+function useHint(name: string) {
+  const [k, setK] = useState(0);
+  useEffect(() => setK(0), [name]);
+  return { k, more: () => setK((x) => Math.min(name.length, x + 1)), text: k ? name.slice(0, k) : undefined };
+}
+
+function distractorsFor(q: Item, pool: Item[], data: Parameters<typeof itemRegion>[0]) {
+  const reg = itemRegion(data, q);
+  const same = pool.filter((p) => p.key !== q.key && itemRegion(data, p) === reg);
+  return same.length >= 6 ? same : pool.filter((p) => p.key !== q.key);
+}
+
+function AnswerStep({
+  q,
+  pool,
+  answerPool,
+  data,
+  onDone,
+  noun,
+  label,
+}: {
+  q: Item;
+  pool: Item[];
+  answerPool: Item[];
+  data: Parameters<typeof itemRegion>[0];
+  onDone: (ok: boolean, hinted: boolean, given: string) => void;
+  noun: string;
+  label: (it: Item) => string;
+}) {
+  const s = useSettings();
+  const hint = useHint(label(q));
+  const [bad, setBad] = useState<string>('');
+  const [state, setState] = useState<'bad' | undefined>();
+  const opts = useMemo(() => choiceList(q, distractorsFor(q, pool, data), 4, Math.random), [q]);
+  if (s.answers === 'choices')
+    return <Choices options={opts} label={(o) => label(o)} onPick={(o) => onDone(o.key === q.key, false, label(o))} columns={1} />;
+  const answerables = answerPool.map((it) => ({ ...it, name: label(it), alt: it.alt }));
+  return (
+    <>
+      {bad && <div className="flash bad">{bad}</div>}
+      <AnswerBox
+        pool={answerables}
+        state={state}
+        hintText={hint.text}
+        placeholder={`Type the ${noun}`}
+        onSubmit={(it, raw) => {
+          if (!it) {
+            setBad(`No ${noun} called “${raw.trim()}”. Try again`);
+            setState('bad');
+            setTimeout(() => setState(undefined), 500);
+            return;
+          }
+          onDone(it.key === q.key || matches(raw, { name: label(q), alt: q.alt }), hint.k > 0, it.name);
+        }}
+        extra={
+          s.hints ? (
+            <button className="btn ghost" style={{ width: 56, padding: 0 }} aria-label="Show the next letter" onClick={hint.more}>
+              <Icon name="hint" />
+            </button>
+          ) : undefined
+        }
+      />
+    </>
+  );
+}
+
+/* ------------------------------------------------------------ Flag Call */
+
+export function FlagCall({ cfg, data, exit, again }: GameProps) {
+  const [qs] = useState(() => roundItems(data, { ...cfg, set: 'flags' }, seeded(cfg.seed)));
+  const pool = useMemo(() => poolFor(data, { ...cfg, set: 'flags' }), [data, cfg]);
+  const all = useMemo(() => poolFor(data, { set: 'flags', territories: true }), [data]);
+  const r = useRound(qs);
+  if (r.done) return <Summary title="Flag Call" results={r.results} exit={exit} again={again} />;
+  const q = r.q!;
+  const done = (ok: boolean, hinted: boolean, given: string) => {
+    record(q.key, ok, ok ? (hinted ? Rating.Hard : Rating.Good) : Rating.Again);
+    r.answer({ name: q.name, ok, detail: ok ? undefined : given });
+  };
+  return (
+    <GameFrame
+      title="Flag Call"
+      meta={<span className="num">{r.i + 1} / {r.total}</span>}
+      progress={r.progress}
+      onClose={exit}
+      footer={
+        r.result ? (
+          <>
+            <Feedback tone={r.result.ok ? 'good' : 'bad'}>{r.result.ok ? <>Yes, <b>{q.name}</b></> : <>This is the flag of <b>{q.name}</b></>}</Feedback>
+            <button className="btn block" onClick={r.next}>Next <Icon name="next" /></button>
+          </>
+        ) : (
+          <AnswerStep key={q.key} q={q} pool={pool} answerPool={all} data={data} noun="country" label={(it) => it.name} onDone={done} />
+        )
+      }
+    >
+      <Prompt q="Whose flag is this?" />
+      <div className="center" style={{ padding: '8px 20px 16px' }}>
+        <Flag iso2={q.country!.iso2} width={240} alt="A flag to name" />
+      </div>
+      {r.result && <MiniMap it={q} data={data} />}
+    </GameFrame>
+  );
+}
+
+function MiniMap({ it, data }: { it: Item; data: GameProps['data'] }) {
+  const scene = useMemo(() => merge({ borders: true }, highlight(it, GOOD)), [it]);
+  void data;
+  return (
+    <div className="minimap">
+      <GameMap key={it.key} scene={scene} projection="globe" center={it.at} zoom={it.size > 900 ? 1.1 : it.size > 300 ? 2 : 3.5} controls={false} label={`${it.name} on the globe`} />
+    </div>
+  );
+}
+
+/* ------------------------------------------------------------ Capital Call */
+
+export function CapitalCall({ cfg, data, exit, again }: GameProps) {
+  const [qs] = useState(() => roundItems(data, { ...cfg, set: 'capitals' }, seeded(cfg.seed)));
+  const pool = useMemo(() => poolFor(data, { ...cfg, set: 'capitals' }), [data, cfg]);
+  const all = useMemo(() => poolFor(data, { set: 'capitals', territories: true }), [data]);
+  const r = useRound(qs);
+  if (r.done) return <Summary title="Capital Call" results={r.results} exit={exit} again={again} />;
+  const q = r.q!;
+  const c = q.country!;
+  const done = (ok: boolean, hinted: boolean, given: string) => {
+    record(q.key, ok, ok ? (hinted ? Rating.Hard : Rating.Good) : Rating.Again);
+    r.answer({ name: `${q.name}, ${c.name}`, ok, detail: ok ? undefined : given });
+  };
+  const country = data.countries.find((x) => x.id === q.id)!;
+  const countryItem: Item = { ...q, set: 'countries', shape: 'country', at: country.at, name: country.name };
+  return (
+    <GameFrame
+      title="Capital Call"
+      meta={<span className="num">{r.i + 1} / {r.total}</span>}
+      progress={r.progress}
+      onClose={exit}
+      footer={
+        r.result ? (
+          <>
+            <Feedback tone={r.result.ok ? 'good' : 'bad'}>{r.result.ok ? <>Yes, <b>{q.name}</b></> : <>The capital is <b>{q.name}</b></>}</Feedback>
+            <button className="btn block" onClick={r.next}>Next <Icon name="next" /></button>
+          </>
+        ) : (
+          <AnswerStep key={q.key} q={q} pool={pool} answerPool={all} data={data} noun="capital" label={(it) => it.name} onDone={done} />
+        )
+      }
+    >
+      <div className="row" style={{ padding: '4px 20px 0' }}>
+        <Flag iso2={c.iso2} width={56} alt="" />
+        <Prompt q={<>Capital of {c.name}?</>} />
+      </div>
+      <div className="minimap tall">
+        <CapitalMap it={countryItem} cap={r.result ? q : null} />
+      </div>
+    </GameFrame>
+  );
+}
+
+function CapitalMap({ it, cap }: { it: Item; cap: Item | null }) {
+  const scene = useMemo(() => merge({ borders: true }, highlight(it, '#F2C46D'), cap ? { pins: [{ at: cap.at, color: GOOD, kind: 'pin' as const, label: cap.name }] } : {}), [it, cap]);
+  return <GameMap key={it.key} scene={scene} box={itemBox(it, 500)} controls={false} label={`${it.name} on the map`} />;
+}
+

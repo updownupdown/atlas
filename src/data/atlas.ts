@@ -1,0 +1,111 @@
+import { feature } from 'topojson-client';
+import type { Topology, GeometryCollection } from 'topojson-specification';
+import type { Feature, FeatureCollection, Geometry } from 'geojson';
+
+export type LonLat = [number, number];
+
+export interface Country {
+  id: string;
+  iso2: string;
+  name: string;
+  official: string;
+  alt: string[];
+  capital: string[];
+  capitalAt: LonLat | null;
+  region: string;
+  subregion: string;
+  pop: number;
+  area: number;
+  landlocked: boolean;
+  main: boolean;
+  neighbours: string[];
+  at: LonLat;
+  bbox: [number, number, number, number];
+  size: number;
+}
+
+export interface Place {
+  id: string;
+  name: string;
+  kind: string;
+  at: LonLat;
+  bbox?: [number, number, number, number];
+  size: number;
+  alt?: string[];
+  countries: string[];
+  joins?: string[];
+  pop?: number;
+}
+
+export interface City {
+  id: string;
+  name: string;
+  country: string;
+  at: LonLat;
+  pop: number;
+  capital: boolean;
+  big: boolean;
+}
+
+export interface AtlasData {
+  countries: Country[];
+  cities: City[];
+  peaks: { name: string; at: LonLat; elev: number }[];
+  layers: Record<string, Place[]>;
+  sources: { name: string; licence: string; url: string }[];
+}
+
+export type Geo = Feature<Geometry, { id: string }>;
+
+export interface Shapes {
+  countries: Map<string, Geo>;
+  neutral: Geo[];
+  /** physical shapes by feature id */
+  physical: Map<string, Geo>;
+  depth: Geo[];
+}
+
+const BASE = import.meta.env.BASE_URL + 'data/';
+
+async function getJSON<T>(name: string): Promise<T> {
+  const res = await fetch(BASE + name);
+  if (!res.ok) throw new Error('Could not load ' + name);
+  return res.json();
+}
+
+function topoFeatures(topo: Topology, layer: string): Geo[] {
+  const obj = topo.objects[layer] as GeometryCollection | undefined;
+  if (!obj) return [];
+  const fc = feature(topo, obj) as unknown as FeatureCollection<Geometry, { id: string }>;
+  return fc.features as Geo[];
+}
+
+let dataP: Promise<AtlasData> | null = null;
+let loP: Promise<Shapes> | null = null;
+let hiP: Promise<Map<string, Geo>> | null = null;
+
+export function loadData() {
+  return (dataP ??= getJSON<AtlasData>('atlas.json'));
+}
+
+export function loadShapes() {
+  return (loP ??= Promise.all([
+    getJSON<Topology>('world-lo.json'),
+    getJSON<Topology>('physical.json'),
+    getJSON<Topology>('depth.json'),
+  ]).then(([lo, phys, depth]) => {
+    const countries = new Map(topoFeatures(lo, 'countries').map((f) => [f.properties.id, f]));
+    const physical = new Map<string, Geo>();
+    for (const layer of Object.keys(phys.objects)) for (const f of topoFeatures(phys, layer)) physical.set(f.properties.id, f);
+    return { countries, neutral: topoFeatures(lo, 'neutral'), physical, depth: topoFeatures(depth, 'depth') };
+  }));
+}
+
+/** Detailed borders and coasts, loaded once the app is idle. */
+export function loadHiCountries() {
+  return (hiP ??= getJSON<Topology>('world-hi.json').then(
+    (hi) => new Map(topoFeatures(hi, 'countries').concat(topoFeatures(hi, 'neutral')).map((f) => [f.properties.id, f])),
+  ));
+}
+
+export const flagUrl = (iso2: string) => import.meta.env.BASE_URL + 'flags/' + iso2 + '.svg';

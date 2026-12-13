@@ -1,0 +1,347 @@
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { geoArea, geoAzimuthalEqualArea, geoCentroid, geoPath } from 'd3-geo';
+import type { MultiPolygon, Polygon } from 'geojson';
+import { Rating } from 'ts-fsrs';
+import { GameFrame, Prompt, Feedback, AnswerBox, Choices } from '../ui/kit';
+import { Icon } from '../ui/Icon';
+import { useShapes } from '../data/useAtlas';
+import { loadHiCountries, type Geo, type LonLat } from '../data/atlas';
+import { setDef, type Item } from '../data/sets';
+import { record, gradeDistance, levelKm } from '../store/progress';
+import { useSettings } from '../store/settings';
+import { seeded, choiceList, shuffle, type Rand } from '../lib/rand';
+import { km, nearest, fmtKm } from '../map/geo';
+import { merge, highlight, GOOD, BAD, HI, alpha } from '../map/scenes';
+import type { MapHandle } from '../map/MapView';
+import { GameMap, itemBox, pointGeo, unionBox } from './mapkit';
+import { poolFor, roundItems, useRound, Summary, type GameProps, type Result } from './common';
+
+/* ------------------------------------------------------------ Pin Drop */
+
+export function pinScore(d: number, tol: number) {
+  return Math.max(0, Math.round(100 * Math.exp(-d / (tol * 1.6))));
+}
+
+export function PinDrop({ cfg, data, exit, again }: GameProps) {
+  const shapes = useShapes();
+  const [qs] = useState(() => roundItems(data, cfg, seeded(cfg.seed)));
+  const r = useRound(qs);
+  const [pin, setPin] = useState<LonLat | null>(null);
+  const [near, setNear] = useState<LonLat | null>(null);
+  const [total, setTotal] = useState(0);
+  const map = useRef<MapHandle>(null);
+  const q = r.q;
+  const tol = q ? levelKm(q.key) : 500;
+  const box = useMemo(() => (cfg.region ? unionBox(poolFor(data, cfg)) : null), [data, cfg]);
+  const scene = useMemo(() => {
+    const parts = [{ borders: q?.set !== 'seas' && q?.set !== 'straits' && q?.set !== 'lakes' }];
+    if (pin) parts.push({ pins: [{ at: pin, color: r.result ? (r.result.ok ? GOOD : BAD) : HI, kind: 'pin' as const }] } as never);
+    if (r.result && q) {
+      parts.push(highlight(q, GOOD, { label: true }) as never);
+      if (pin && near) parts.push({ lines: [{ coords: [pin, near], color: '#18222E', width: 2, dash: [5, 5] }] } as never);
+      if (q.shape === 'point' || q.set === 'capitals') parts.push({ circles: [{ at: q.at, km: tol, color: GOOD }] } as never);
+    }
+    return merge(...(parts as object[]));
+  }, [pin, near, r.result, q, tol]);
+
+  if (r.done)
+    return <Summary title="Pin Drop" results={r.results} exit={exit} again={again} score={{ value: `${total} points`, label: `out of ${r.total * 100}` }} />;
+  const it = q!;
+  const confirm = () => {
+    if (!pin) return;
+    const g = it.set === 'capitals' || it.shape === 'point' ? pointGeo(it.at) : it.shape === 'country' ? shapes?.countries.get(it.id) : shapes?.physical.get(it.id);
+    const res = g ? nearest(pin, g) : { d: km(pin, it.at), at: it.at };
+    const { ok, grade } = gradeDistance(res.d, tol);
+    const score = pinScore(res.d, tol);
+    setNear(res.at);
+    setTotal((t) => t + score);
+    record(it.key, ok, grade);
+    r.answer({ name: it.name, ok, detail: res.d === 0 ? 'inside' : fmtKm(res.d), score });
+    if (!ok) setTimeout(() => map.current?.fitBox(boxAround(pin, res.at)), 200);
+  };
+  const next = () => {
+    setPin(null);
+    setNear(null);
+    r.next();
+  };
+  const noun = it.set === 'capitals' ? `capital of ${it.country?.name}` : it.kind.toLowerCase();
+  return (
+    <GameFrame
+      title="Pin Drop"
+      meta={<span className="num">{total} pts · {r.i + 1}/{r.total}</span>}
+      progress={r.progress}
+      onClose={exit}
+      fixed
+      footer={
+        r.result ? (
+          <>
+            <Feedback tone={r.result.ok ? 'good' : 'bad'} icon="pin">
+              {r.result.detail === 'inside' ? 'Right on it' : <><b>{r.result.detail}</b> away</>} · <b>{r.result.score}</b> points
+            </Feedback>
+            <button className="btn block" onClick={next}>Next <Icon name="next" /></button>
+          </>
+        ) : (
+          <button className="btn block amber" disabled={!pin} onClick={confirm}>
+            <Icon name="pin" /> {pin ? 'Drop the pin here' : 'Tap the map to place a pin'}
+          </button>
+        )
+      }
+    >
+      <Prompt q={it.name} hint={`${noun[0].toUpperCase() + noun.slice(1)} · within ${fmtKm(tol)} counts`} />
+      <GameMap ref={map} scene={scene} box={box} onTap={(p) => !r.result && setPin(p)} label={`Map. Drop a pin on ${it.name}`} />
+    </GameFrame>
+  );
+}
+
+function boxAround(a: LonLat, b: LonLat): [number, number, number, number] {
+  const pad = Math.max(2, Math.abs(a[0] - b[0]) * 0.25, Math.abs(a[1] - b[1]) * 0.25);
+  return [Math.min(a[0], b[0]) - pad, Math.min(a[1], b[1]) - pad, Math.max(a[0], b[0]) + pad, Math.max(a[1], b[1]) + pad];
+}
+
+/* ------------------------------------------------------------ Trace & Pick */
+
+const TRACE = ['#1F5F8B', '#D9732B', '#2B7A86', '#8A4FA0'];
+
+function neighboursOf(q: Item, pool: Item[], n: number, rand: Rand) {
+  const others = pool.filter((p) => p.key !== q.key).map((p) => ({ p, d: km(p.at, q.at) }));
+  others.sort((a, b) => a.d - b.d);
+  // mostly nearby features, with a little variety
+  return shuffle(others.slice(0, n + 2), rand)
+    .slice(0, n)
+    .map((x) => x.p);
+}
+
+export function TracePick({ cfg, data, exit, again }: GameProps) {
+  const rand = useMemo(() => seeded(cfg.seed), [cfg.seed]);
+  const pool = useMemo(() => poolFor(data, cfg), [data, cfg]);
+  const [qs] = useState(() =>
+    roundItems(data, cfg, rand).map((q) => ({ q, opts: shuffle([q, ...neighboursOf(q, pool, 3, rand)], rand) })),
+  );
+  const r = useRound(qs);
+  const [picked, setPicked] = useState<Item | null>(null);
+  const cur = r.q;
+  const scene = useMemo(() => {
+    if (!cur) return merge({});
+    const phys = cur.opts.map((o, i) => {
+      const col = r.result ? (o.key === cur.q.key ? GOOD : o === picked ? BAD : '#B9B0A0') : TRACE[i];
+      if (o.shape === 'line') return { id: o.id, stroke: col, width: 5 };
+      return { id: o.id, fill: alpha(col, 0.5), stroke: col, width: 2.5 };
+    });
+    const labels = cur.opts.map((o, i) => ({ at: o.at, text: r.result ? o.name : String(i + 1), color: r.result ? '#18222E' : TRACE[i], size: r.result ? 15 : 22 }));
+    return merge({ borders: false, relief: cfg.set === 'ranges', physical: phys, labels });
+  }, [cur, r.result, picked, cfg.set]);
+  if (r.done) return <Summary title="Trace & Pick" results={r.results} exit={exit} again={again} />;
+  const { q, opts } = cur!;
+  const choose = (o: Item) => {
+    const ok = o.key === q.key;
+    setPicked(o);
+    record(q.key, ok);
+    r.answer({ name: q.name, ok, detail: ok ? undefined : `picked ${o.name}` });
+  };
+  return (
+    <GameFrame
+      title="Trace & Pick"
+      meta={<span className="num">{r.i + 1} / {r.total}</span>}
+      progress={r.progress}
+      onClose={exit}
+      fixed
+      footer={
+        r.result ? (
+          <>
+            <Feedback tone={r.result.ok ? 'good' : 'bad'}>{r.result.ok ? <>Yes, that's the <b>{q.name}</b></> : <>The <b>{q.name}</b> is shown in green</>}</Feedback>
+            <button className="btn block" onClick={() => { setPicked(null); r.next(); }}>Next <Icon name="next" /></button>
+          </>
+        ) : (
+          <div className="choices" style={{ gridTemplateColumns: 'repeat(4, minmax(0,1fr))' }}>
+            {opts.map((o, i) => (
+              <button key={o.key} className="choice" style={{ justifyContent: 'center', borderColor: TRACE[i], borderWidth: 2, color: TRACE[i], fontSize: 22, fontWeight: 600 }} aria-label={`Feature ${i + 1}`} onClick={() => choose(o)}>
+                {i + 1}
+              </button>
+            ))}
+          </div>
+        )
+      }
+    >
+      <Prompt q={<>Which is the {q.name}?</>} hint={`Four ${setDef(cfg.set).label.toLowerCase()}, none labelled`} />
+      <GameMap key={q.key} scene={scene} box={unionBox(opts)} projection="globe" label="Map with four numbered features" />
+    </GameFrame>
+  );
+}
+
+/* ------------------------------------------------------------ Bare Earth */
+
+export function BareEarth({ cfg, data, exit, again }: GameProps) {
+  const s = useSettings();
+  const pool = useMemo(() => poolFor(data, cfg), [data, cfg]);
+  const [qs] = useState(() => roundItems(data, cfg, seeded(cfg.seed)));
+  const r = useRound(qs);
+  const [hintK, setHintK] = useState(0);
+  const [bad, setBad] = useState('');
+  const q = r.q;
+  const opts = useMemo(() => (q ? choiceList(q, neighboursOf(q, pool, 8, Math.random), 4, Math.random) : []), [q, pool]);
+  const scene = useMemo(() => (q ? merge({ borders: false, relief: true, graticule: true }, highlight(q, HI, { label: !!r.result, fillAlpha: 0.45 })) : merge({})), [q, r.result]);
+  if (r.done) return <Summary title="Bare Earth" results={r.results} exit={exit} again={again} />;
+  const it = q!;
+  const done = (ok: boolean, given?: string) => {
+    record(it.key, ok, ok ? (hintK ? Rating.Hard : Rating.Good) : Rating.Again);
+    r.answer({ name: it.name, ok, detail: ok ? undefined : given });
+  };
+  return (
+    <GameFrame
+      title="Bare Earth"
+      meta={<span className="num">{r.i + 1} / {r.total}</span>}
+      progress={r.progress}
+      onClose={exit}
+      fixed
+      footer={
+        r.result ? (
+          <>
+            <Feedback tone={r.result.ok ? 'good' : 'bad'}>{r.result.ok ? <>Yes, <b>{it.name}</b></> : <>This is <b>{it.name}</b></>}</Feedback>
+            <button className="btn block" onClick={() => { setHintK(0); setBad(''); r.next(); }}>Next <Icon name="next" /></button>
+          </>
+        ) : s.answers === 'choices' ? (
+          <Choices options={opts} label={(o) => o.name} onPick={(o) => done(o.key === it.key, o.name)} columns={2} />
+        ) : (
+          <>
+            {bad && <div className="flash bad">{bad}</div>}
+            <AnswerBox
+              key={it.key}
+              pool={pool}
+              hintText={hintK ? it.name.slice(0, hintK) : undefined}
+              placeholder={`Name this ${it.kind.toLowerCase()}`}
+              onSubmit={(x, raw) => {
+                if (!x) return setBad(`Nothing called “${raw.trim()}” in ${setDef(cfg.set).label.toLowerCase()}. Try again`);
+                done(x.key === it.key, x.name);
+              }}
+              extra={s.hints ? <button className="btn ghost" style={{ width: 56, padding: 0 }} aria-label="Show the next letter" onClick={() => setHintK((k) => k + 1)}><Icon name="hint" /></button> : undefined}
+            />
+          </>
+        )
+      }
+    >
+      <Prompt q={`Name this ${it.kind.toLowerCase()}`} hint="No borders, no labels" />
+      <GameMap key={it.key} scene={scene} box={itemBox(it, it.size > 800 ? 900 : 1500)} label="Map with no labels and one highlighted feature" />
+    </GameFrame>
+  );
+}
+
+/* ------------------------------------------------------------ Shape Up */
+
+/** Keep the main body of a shape and drop far-off islands and overseas parts. */
+function mainland(g: Geo): Geo {
+  if (g.geometry.type !== 'MultiPolygon') return g;
+  const polys = (g.geometry as MultiPolygon).coordinates.map((c) => {
+    const f = { type: 'Polygon', coordinates: c } as Polygon;
+    return { c, a: geoArea(f), at: geoCentroid(f) as LonLat };
+  });
+  polys.sort((a, b) => b.a - a.a);
+  const big = polys[0];
+  const keep = polys.filter((p) => p === big || (km(p.at, big.at) < 900 && p.a > big.a * 0.0005));
+  return { ...g, geometry: { type: 'MultiPolygon', coordinates: keep.map((p) => p.c) } };
+}
+
+export function Outline({ g, colour, size = 140 }: { g: Geo; colour: string; size?: number }) {
+  const d = useMemo(() => {
+    const m = mainland(g);
+    const c = geoCentroid(m);
+    const proj = geoAzimuthalEqualArea().rotate([-c[0], -c[1]]).fitExtent([[8, 8], [size - 8, size - 8]], m);
+    return geoPath(proj)(m) ?? '';
+  }, [g, size]);
+  return (
+    <svg viewBox={`0 0 ${size} ${size}`} width="100%" height="100%" aria-hidden="true">
+      <path d={d} fill={alpha(colour, 0.18)} stroke={colour} strokeWidth={1.6} strokeLinejoin="round" />
+    </svg>
+  );
+}
+
+export function ShapeUp({ cfg, data, exit, again }: GameProps) {
+  const shapes = useShapes();
+  const [hi, setHi] = useState<Map<string, Geo> | null>(null);
+  useEffect(() => {
+    if (cfg.set === 'countries') loadHiCountries().then(setHi);
+  }, [cfg.set]);
+  const [groups] = useState(() => {
+    const rand = seeded(cfg.seed);
+    const its = roundItems(data, { ...cfg, n: Math.max(4, cfg.n) }, rand);
+    const out: Item[][] = [];
+    for (let i = 0; i + 4 <= its.length; i += 4) out.push(its.slice(i, i + 4));
+    if (!out.length) out.push(its);
+    return out.map((g) => ({ items: g, names: shuffle(g, rand) }));
+  });
+  const [gi, setGi] = useState(0);
+  const [matched, setMatched] = useState<Set<string>>(new Set());
+  const [missed, setMissed] = useState<Set<string>>(new Set());
+  const [selName, setSelName] = useState<Item | null>(null);
+  const [selShape, setSelShape] = useState<Item | null>(null);
+  const [wrong, setWrong] = useState<string[]>([]);
+  const [results, setResults] = useState<Result[]>([]);
+  const g = groups[gi];
+  const geoOf = (it: Item) => (it.shape === 'country' ? hi?.get(it.id) ?? shapes?.countries.get(it.id) : shapes?.physical.get(it.id));
+  const groupDone = g && g.items.every((it) => matched.has(it.key));
+
+  useEffect(() => {
+    if (!selName || !selShape) return;
+    if (selName.key === selShape.key) {
+      const ok = !missed.has(selName.key);
+      record(selName.key, ok, ok ? Rating.Good : Rating.Hard);
+      setResults((rs) => [...rs, { name: selName.name, ok }]);
+      setMatched((m) => new Set(m).add(selName.key));
+    } else {
+      setMissed((m) => new Set(m).add(selName.key).add(selShape.key));
+      setWrong([selName.key, selShape.key]);
+      setTimeout(() => setWrong([]), 600);
+    }
+    setSelName(null);
+    setSelShape(null);
+  }, [selName, selShape]);
+
+  if (gi >= groups.length) return <Summary title="Shape Up" results={results} exit={exit} again={again} />;
+  const loading = !shapes || (cfg.set === 'countries' && !hi);
+  return (
+    <GameFrame
+      title="Shape Up"
+      meta={<span className="num">{Math.min(gi + 1, groups.length)} / {groups.length}</span>}
+      progress={(gi + (groupDone ? 1 : 0)) / groups.length}
+      onClose={exit}
+      footer={
+        groupDone ? (
+          <button className="btn block" onClick={() => { setGi(gi + 1); setMatched(new Set()); }}>
+            {gi + 1 < groups.length ? <>Next set <Icon name="next" /></> : 'See results'}
+          </button>
+        ) : (
+          <div className="choices" style={{ gridTemplateColumns: '1fr 1fr' }}>
+            {g.names.map((it) => {
+              const m = matched.has(it.key);
+              return (
+                <button key={it.key} className={'choice' + (m ? ' good' : selName === it ? ' sel' : wrong.includes(it.key) ? ' bad' : '')} disabled={m} onClick={() => setSelName(selName === it ? null : it)}>
+                  {it.name}
+                </button>
+              );
+            })}
+          </div>
+        )
+      }
+    >
+      <Prompt q="Match each outline to its name" hint="Tap a name, then its shape. Not to the same scale" />
+      {loading ? (
+        <div className="center" style={{ flex: 1 }}><div className="spin" /></div>
+      ) : (
+        <div className="shapegrid">
+          {g.items.map((it) => {
+            const geo = geoOf(it);
+            const m = matched.has(it.key);
+            const cls = 'shapecard' + (m ? ' good' : selShape === it ? ' sel' : wrong.includes(it.key) ? ' bad' : '');
+            return (
+              <button key={it.key} className={cls} disabled={m} aria-label={m ? it.name : 'An outline'} onClick={() => setSelShape(selShape === it ? null : it)}>
+                {geo && <Outline g={geo} colour={m ? GOOD : '#1F5F8B'} />}
+                {m && <span className="cap">{it.name}</span>}
+              </button>
+            );
+          })}
+        </div>
+      )}
+    </GameFrame>
+  );
+}
+
+

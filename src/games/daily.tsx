@@ -1,0 +1,389 @@
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { GameFrame, Prompt, Feedback, AnswerBox } from '../ui/kit';
+import { Icon } from '../ui/Icon';
+import { useShapes } from '../data/useAtlas';
+import { loadHiCountries, type AtlasData, type City, type Country, type Geo, type LonLat } from '../data/atlas';
+import { items } from '../data/sets';
+import { seeded, pick, sample } from '../lib/rand';
+import { km, bearing, distShapes, fmtKm, fmtNum } from '../map/geo';
+import { merge, GOOD, HI } from '../map/scenes';
+import type { MapHandle, Pin } from '../map/MapView';
+import { GameMap } from './mapkit';
+import { Outline, pinScore } from './mapgames';
+import { byId, Ring, type GameProps } from './common';
+import { loadDaily, saveDaily, prettyDate } from '../store/daily';
+
+const ARROWS = ['↑', '↗', '→', '↘', '↓', '↙', '←', '↖'];
+const arrowOf = (deg: number) => ARROWS[Math.round(deg / 45) % 8];
+
+/** Load and save the state of a daily puzzle. Practice rounds are not saved. */
+function useDaily<T>(game: string, cfg: GameProps['cfg'], init: T) {
+  const [st, setSt] = useState<T>(init);
+  const [loaded, setLoaded] = useState(!cfg.daily);
+  useEffect(() => {
+    if (!cfg.daily) return;
+    loadDaily<T>(game, cfg.daily).then((s) => {
+      if (s) setSt(s.data);
+      setLoaded(true);
+    });
+  }, []);
+  const save = (next: T, done: boolean, won: boolean, summary: string) => {
+    setSt(next);
+    if (cfg.daily) saveDaily(game, cfg.daily, { done, won, data: { ...next, summary } });
+  };
+  return { st, save, loaded };
+}
+
+function mystery(data: AtlasData, game: string, cfg: GameProps['cfg']) {
+  const pool = data.countries.filter((c) => c.main && c.area > 2000);
+  return pick(pool, seeded(cfg.daily ? `${game}:${cfg.daily}` : cfg.seed));
+}
+
+async function share(text: string): Promise<string> {
+  try {
+    if (navigator.share) {
+      await navigator.share({ text });
+      return '';
+    }
+  } catch {
+    return '';
+  }
+  try {
+    await navigator.clipboard.writeText(text);
+    return 'Copied to the clipboard';
+  } catch {
+    return 'Could not copy';
+  }
+}
+
+function EndFooter({ cfg, title, text, exit, again, children }: { cfg: GameProps['cfg']; title: string; text: string; exit: () => void; again: () => void; children: ReactNode }) {
+  const [msg, setMsg] = useState('');
+  const head = cfg.daily ? `Atlas ${title} · ${prettyDate(cfg.daily)}` : `Atlas ${title} · practice`;
+  return (
+    <>
+      {children}
+      {msg && <div className="flash">{msg}</div>}
+      <div className="row">
+        <button className="btn ghost" onClick={exit}>Done</button>
+        {cfg.daily ? (
+          <button className="btn" onClick={async () => setMsg(await share(`${head}\n${text}`))}><Icon name="share" /> Share</button>
+        ) : (
+          <button className="btn" onClick={again}><Icon name="refresh" /> Another</button>
+        )}
+      </div>
+    </>
+  );
+}
+
+const countryPool = (data: AtlasData) => items(data, 'countries', false);
+
+/* ------------------------------------------------------------ Bearing */
+
+interface Guess { id: string }
+
+export function Bearing({ cfg, data, exit, again }: GameProps) {
+  const target = useMemo(() => mystery(data, 'bearing', cfg), [data, cfg]);
+  const ids = byId(data);
+  const { st, save, loaded } = useDaily<{ guesses: Guess[] }>('bearing', cfg, { guesses: [] });
+  const [hi, setHi] = useState<Map<string, Geo> | null>(null);
+  const shapes = useShapes();
+  const [bad, setBad] = useState('');
+  useEffect(() => {
+    loadHiCountries().then(setHi);
+  }, []);
+  const max = 6;
+  const won = st.guesses.some((g) => g.id === target.id);
+  const done = won || st.guesses.length >= max;
+  const rows = st.guesses.map((g) => {
+    const c = ids.get(g.id)!;
+    const d = km(c.at, target.at);
+    return { c, d, dir: arrowOf(bearing(c.at, target.at)), pct: Math.round(100 * (1 - d / 20037)), hit: c.id === target.id };
+  });
+  const guess = (c: Country) => {
+    if (done) return;
+    if (st.guesses.some((g) => g.id === c.id)) return setBad(`You already tried ${c.name}`);
+    setBad('');
+    const gs = [...st.guesses, { id: c.id }];
+    const w = c.id === target.id;
+    save({ guesses: gs }, w || gs.length >= max, w, w ? `Found in ${gs.length} of ${max}` : `It was ${target.name}`);
+  };
+  const outline = hi?.get(target.id) ?? shapes?.countries.get(target.id);
+  const shareText = `${won ? rows.length : 'X'}/${max}\n` + rows.map((r) => (r.hit ? '✓ found' : `${r.dir} ${fmtKm(r.d)}`)).join('\n');
+  return (
+    <GameFrame
+      title="Bearing"
+      meta={cfg.daily ? prettyDate(cfg.daily) : 'Practice'}
+      progress={st.guesses.length / max}
+      onClose={exit}
+      footer={
+        done ? (
+          <EndFooter cfg={cfg} title="Bearing" text={shareText} exit={exit} again={again}>
+            <Feedback tone={won ? 'good' : 'bad'}>{won ? <>Found <b>{target.name}</b> in {rows.length}</> : <>It was <b>{target.name}</b></>}</Feedback>
+          </EndFooter>
+        ) : loaded ? (
+          <>
+            {bad && <div className="flash bad">{bad}</div>}
+            <AnswerBox pool={countryPool(data)} placeholder={`Guess ${st.guesses.length + 1} of ${max}`} onSubmit={(it, raw) => (it ? guess(it.country!) : setBad(`No country called “${raw.trim()}”`))} />
+          </>
+        ) : null
+      }
+    >
+      <Prompt q="Which country is this?" hint="Each guess shows how far and which way to go" />
+      <div className="center" style={{ padding: '0 20px 8px' }}>
+        <div className="outlinebox">{outline ? <Outline g={outline} colour={done ? (won ? GOOD : HI) : '#18222E'} size={200} /> : <div className="spin" />}</div>
+      </div>
+      <div className="guesses">
+        {rows.map((r) => (
+          <div key={r.c.id} className={'guess' + (r.hit ? ' hit' : '')}>
+            <span className="grow">{r.c.name}</span>
+            <span className="num">{r.hit ? '' : fmtKm(r.d)}</span>
+            <span className="dir" aria-label={r.hit ? 'Found' : `Go ${r.dir}`}>{r.hit ? <Icon name="check" size={18} /> : r.dir}</span>
+            <span className="num pct">{r.pct}%</span>
+          </div>
+        ))}
+        {Array.from({ length: Math.max(0, max - rows.length) }, (_, i) => (
+          <div key={'e' + i} className="guess empty" />
+        ))}
+      </div>
+    </GameFrame>
+  );
+}
+
+/* ------------------------------------------------------------ Warmer */
+
+export function warmth(d: number) {
+  if (d <= 0) return '#9E2B22';
+  if (d < 500) return '#C9472F';
+  if (d < 1500) return '#E0763A';
+  if (d < 3000) return '#EEA54B';
+  if (d < 6000) return '#F3CD86';
+  return '#EFE6CF';
+}
+
+export function Warmer({ cfg, data, exit, again }: GameProps) {
+  const target = useMemo(() => mystery(data, 'warmer', cfg), [data, cfg]);
+  const ids = byId(data);
+  const shapes = useShapes();
+  const { st, save, loaded } = useDaily<{ guesses: Guess[] }>('warmer', cfg, { guesses: [] });
+  const [bad, setBad] = useState('');
+  const map = useRef<MapHandle>(null);
+  const won = st.guesses.some((g) => g.id === target.id);
+  const dist = useMemo(() => {
+    const m = new Map<string, number>();
+    const tg = shapes?.countries.get(target.id);
+    for (const g of st.guesses) {
+      const gg = shapes?.countries.get(g.id);
+      m.set(g.id, g.id === target.id ? -1 : tg && gg ? distShapes(gg, tg) : km(ids.get(g.id)!.at, target.at));
+    }
+    return m;
+  }, [st.guesses, shapes]);
+  const scene = useMemo(
+    () =>
+      merge({
+        borders: true,
+        countryFill: (id) => {
+          const d = dist.get(id);
+          return d === undefined ? undefined : d < 0 ? GOOD : warmth(d);
+        },
+        markers: data.countries.filter((c) => c.size < 75 && dist.has(c.id)).map((c) => ({ id: c.id, at: c.at, fill: dist.get(c.id)! < 0 ? GOOD : warmth(dist.get(c.id)!) })),
+      }),
+    [dist],
+  );
+  const guess = (c: Country) => {
+    if (won) return;
+    if (st.guesses.some((g) => g.id === c.id)) return setBad(`You already tried ${c.name}`);
+    setBad('');
+    const gs = [...st.guesses, { id: c.id }];
+    const w = c.id === target.id;
+    save({ guesses: gs }, w, w, w ? `Found in ${gs.length} guesses` : `${gs.length} guesses so far`);
+    map.current?.flyTo(c.at, map.current.view().zoom, 600);
+  };
+  const sorted = [...st.guesses].filter((g) => g.id !== target.id).sort((a, b) => (dist.get(a.id) ?? 0) - (dist.get(b.id) ?? 0));
+  const closest = sorted[0];
+  return (
+    <GameFrame
+      title="Warmer"
+      meta={cfg.daily ? prettyDate(cfg.daily) : 'Practice'}
+      onClose={exit}
+      fixed
+      footer={
+        won ? (
+          <EndFooter cfg={cfg} title="Warmer" text={`Found in ${st.guesses.length} guesses`} exit={exit} again={again}>
+            <Feedback tone="good">Found <b>{target.name}</b> in {st.guesses.length} guesses</Feedback>
+          </EndFooter>
+        ) : loaded ? (
+          <>
+            {bad ? <div className="flash bad">{bad}</div> : closest ? <div className="flash">Warmest so far: <b>{ids.get(closest.id)!.name}</b>, {dist.get(closest.id)! <= 0 ? 'touching it' : fmtKm(dist.get(closest.id)!) + ' away'}</div> : null}
+            <AnswerBox pool={countryPool(data)} placeholder="Guess a country" onSubmit={(it, raw) => (it ? guess(it.country!) : setBad(`No country called “${raw.trim()}”`))} />
+          </>
+        ) : null
+      }
+    >
+      <Prompt q="Find the mystery country" hint={`Guesses glow warmer the closer they are · ${st.guesses.length} so far`} />
+      <GameMap ref={map} scene={scene} label="Globe coloured by how close each guess is" />
+      <div className="warmscale" aria-hidden="true">
+        <span>Far</span>
+        {[7000, 4000, 2000, 900, 200, 0].map((d) => (
+          <i key={d} style={{ background: warmth(d) }} />
+        ))}
+        <span>Touching</span>
+      </div>
+    </GameFrame>
+  );
+}
+
+/* ------------------------------------------------------------ Clues */
+
+function cmp(a: number, b: number) {
+  const r = a / b;
+  return r > 1.1 ? 'up' : r < 1 / 1.1 ? 'down' : 'same';
+}
+
+export function Clues({ cfg, data, exit, again }: GameProps) {
+  const target = useMemo(() => mystery(data, 'clues', cfg), [data, cfg]);
+  const ids = byId(data);
+  const { st, save, loaded } = useDaily<{ guesses: Guess[] }>('clues', cfg, { guesses: [] });
+  const [bad, setBad] = useState('');
+  const max = 8;
+  const won = st.guesses.some((g) => g.id === target.id);
+  const done = won || st.guesses.length >= max;
+  const rows = st.guesses.map((g) => {
+    const c = ids.get(g.id)!;
+    return {
+      c,
+      region: c.subregion === target.subregion ? 'same' : c.region === target.region ? 'near' : 'no',
+      pop: cmp(target.pop, c.pop),
+      area: cmp(target.area, c.area),
+      coast: c.landlocked === target.landlocked,
+      hit: c.id === target.id,
+    };
+  });
+  const guess = (c: Country) => {
+    if (done) return;
+    if (st.guesses.some((g) => g.id === c.id)) return setBad(`You already tried ${c.name}`);
+    setBad('');
+    const gs = [...st.guesses, { id: c.id }];
+    const w = c.id === target.id;
+    save({ guesses: gs }, w || gs.length >= max, w, w ? `Found in ${gs.length} of ${max}` : `It was ${target.name}`);
+  };
+  const sym = (s: string) => (s === 'up' ? '↑' : s === 'down' ? '↓' : '=');
+  const shareText = `${won ? rows.length : 'X'}/${max}\n` + rows.map((r) => (r.hit ? '✓ found' : `${r.region === 'same' ? 'region ✓' : r.region === 'near' ? 'region ~' : 'region ✗'} · people ${sym(r.pop)} · area ${sym(r.area)}`)).join('\n');
+  return (
+    <GameFrame
+      title="Clues"
+      meta={cfg.daily ? prettyDate(cfg.daily) : 'Practice'}
+      progress={st.guesses.length / max}
+      onClose={exit}
+      footer={
+        done ? (
+          <EndFooter cfg={cfg} title="Clues" text={shareText} exit={exit} again={again}>
+            <Feedback tone={won ? 'good' : 'bad'}>{won ? <>Found <b>{target.name}</b> in {rows.length}</> : <>It was <b>{target.name}</b></>}</Feedback>
+          </EndFooter>
+        ) : loaded ? (
+          <>
+            {bad && <div className="flash bad">{bad}</div>}
+            <AnswerBox pool={countryPool(data)} placeholder={`Guess ${st.guesses.length + 1} of ${max}`} onSubmit={(it, raw) => (it ? guess(it.country!) : setBad(`No country called “${raw.trim()}”`))} />
+          </>
+        ) : null
+      }
+    >
+      <Prompt q="Guess the mystery country" hint="Arrows show whether the answer has more or fewer people, and more or less land" />
+      <div className="cluegrid" role="table">
+        <div className="ch" role="row">
+          <span role="columnheader">Guess</span>
+          <span role="columnheader">Region</span>
+          <span role="columnheader">People</span>
+          <span role="columnheader">Area</span>
+          <span role="columnheader">Coast</span>
+        </div>
+        {rows.map((r) => (
+          <div key={r.c.id} className={'cr' + (r.hit ? ' hit' : '')} role="row">
+            <span className="nm">{r.c.name}</span>
+            <span className={'cell ' + (r.region === 'same' ? 'g' : r.region === 'near' ? 'y' : 'n')} aria-label={r.region === 'same' ? 'Same region' : r.region === 'near' ? 'Same continent' : 'Different region'}>{r.c.subregion.replace('ern ', '. ').replace('Southern', 'S.').slice(0, 14)}</span>
+            <span className={'cell ' + (r.pop === 'same' ? 'g' : 'n')} aria-label={`People ${r.pop}`}>{r.pop === 'same' ? '=' : r.pop === 'up' ? '↑' : '↓'} <small>{fmtNum(r.c.pop)}</small></span>
+            <span className={'cell ' + (r.area === 'same' ? 'g' : 'n')} aria-label={`Area ${r.area}`}>{r.area === 'same' ? '=' : r.area === 'up' ? '↑' : '↓'} <small>{fmtNum(r.c.area)}</small></span>
+            <span className={'cell ' + (r.coast ? 'g' : 'n')} aria-label={r.coast ? 'Coast matches' : 'Coast differs'}>{r.c.landlocked ? 'None' : 'Yes'}</span>
+          </div>
+        ))}
+      </div>
+    </GameFrame>
+  );
+}
+
+/* ------------------------------------------------------------ Five Taps */
+
+export function FiveTaps({ cfg, data, exit, again }: GameProps) {
+  const cities = useMemo<City[]>(() => sample(data.cities.filter((c) => c.big), 5, seeded(cfg.daily ? `five:${cfg.daily}` : cfg.seed)), [data, cfg]);
+  const { st, save, loaded } = useDaily<{ taps: (LonLat | null)[] }>('five-taps', cfg, { taps: [] });
+  const [pin, setPin] = useState<LonLat | null>(null);
+  const [show, setShow] = useState(false);
+  const i = st.taps.length;
+  const done = i >= 5 && !show;
+  const scores = st.taps.map((t, k) => (t ? pinScore(km(t, cities[k].at), 400) : 0));
+  const total = scores.reduce((a, b) => a + b, 0);
+  const scene = useMemo(() => {
+    const pins: Pin[] = [];
+    const lines: { coords: LonLat[]; color: string; width: number; dash: number[] }[] = [];
+    if (done) {
+      st.taps.forEach((t, k) => {
+        pins.push({ at: cities[k].at, kind: 'dot' as const, color: GOOD, label: cities[k].name });
+        if (t) {
+          pins.push({ at: t, kind: 'dot' as const, color: HI });
+          lines.push({ coords: [t, cities[k].at] as LonLat[], color: '#18222E', width: 1.5, dash: [4, 4] });
+        }
+      });
+    } else {
+      if (pin) pins.push({ at: pin, kind: 'pin' as const, color: show ? HI : HI });
+      if (show && i > 0) {
+        const c = cities[i - 1];
+        pins.push({ at: c.at, kind: 'dot' as const, color: GOOD, label: c.name });
+        const t = st.taps[i - 1];
+        if (t) lines.push({ coords: [t, c.at] as LonLat[], color: '#18222E', width: 2, dash: [5, 5] });
+      }
+    }
+    return merge({ borders: true, pins, lines });
+  }, [pin, show, st.taps, done]);
+  if (!loaded) return <GameFrame title="Five Taps" onClose={exit}><div className="center" style={{ flex: 1 }}><div className="spin" /></div></GameFrame>;
+  const cur = cities[Math.min(i, 4)];
+  const confirm = () => {
+    if (!pin) return;
+    const taps = [...st.taps, pin];
+    const tot = taps.reduce((a, t, k) => a + (t ? pinScore(km(t, cities[k].at), 400) : 0), 0);
+    save({ taps }, taps.length >= 5, true, `${tot} of 500 points`);
+    setShow(true);
+  };
+  const last = i > 0 ? { c: cities[i - 1], d: st.taps[i - 1] ? km(st.taps[i - 1]!, cities[i - 1].at) : 0, s: scores[i - 1] } : null;
+  const ids = byId(data);
+  return (
+    <GameFrame
+      title="Five Taps"
+      meta={<span className="num">{total} pts</span>}
+      progress={Math.min(5, i) / 5}
+      onClose={exit}
+      fixed
+      footer={
+        done ? (
+          <EndFooter cfg={cfg} title="Five Taps" text={`${total}/500\n${scores.map((s) => String(s).padStart(3, ' ')).join(' · ')}`} exit={exit} again={again}>
+            <div className="card tight row">
+              <Ring value={total / 500} size={52} />
+              <div className="grow">
+                <div className="title num">{total} of 500</div>
+                <div className="muted num">{scores.join(' · ')}</div>
+              </div>
+            </div>
+          </EndFooter>
+        ) : show && last ? (
+          <>
+            <Feedback tone={last.s >= 50 ? 'good' : 'bad'} icon="pin"><b>{last.c.name}</b>: {fmtKm(last.d)} off · <b>{last.s}</b> points</Feedback>
+            <button className="btn block" onClick={() => { setShow(false); setPin(null); }}>{i >= 5 ? 'See your score' : <>Next city <Icon name="next" /></>}</button>
+          </>
+        ) : (
+          <button className="btn block amber" disabled={!pin} onClick={confirm}><Icon name="pin" /> {pin ? 'Drop the pin here' : 'Tap the map to place a pin'}</button>
+        )
+      }
+    >
+      <Prompt q={done ? 'Your five taps' : `${cur.name}, ${ids.get(cur.country)?.name}`} hint={done ? undefined : `City ${Math.min(i + (show ? 0 : 1), 5)} of 5 · up to 100 points`} />
+      <GameMap scene={scene} onTap={(p) => !show && !done && setPin(p)} label="World map for placing pins" />
+    </GameFrame>
+  );
+}

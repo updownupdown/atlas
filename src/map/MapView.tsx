@@ -1,0 +1,683 @@
+import { forwardRef, useEffect, useImperativeHandle, useRef } from 'react';
+import {
+  geoAzimuthalEquidistant,
+  geoContains,
+  geoDistance,
+  geoEqualEarth,
+  geoGraticule10,
+  geoInterpolate,
+  geoOrthographic,
+  geoPath,
+  type GeoProjection,
+} from 'd3-geo';
+import type { Geo, LonLat, Shapes } from '../data/atlas';
+import { loadHiCountries } from '../data/atlas';
+import { useShapes } from '../data/useAtlas';
+
+export type ProjectionKind = 'globe' | 'flat' | 'azimuthal';
+
+export interface PhysicalDraw {
+  id: string;
+  fill?: string;
+  stroke?: string;
+  width?: number;
+  dash?: number[];
+  label?: string;
+}
+
+export interface Pin {
+  at: LonLat;
+  color?: string;
+  kind?: 'pin' | 'dot' | 'ring' | 'star';
+  label?: string;
+}
+
+export interface Scene {
+  /** fill colour per country; undefined means plain land */
+  countryFill?: (id: string) => string | undefined;
+  borders?: boolean;
+  land?: boolean;
+  depth?: boolean;
+  graticule?: boolean;
+  /** draw the mountain ranges as soft relief */
+  relief?: boolean;
+  physical?: PhysicalDraw[];
+  lines?: { coords: LonLat[]; color: string; width?: number; dash?: number[] }[];
+  pins?: Pin[];
+  labels?: { at: LonLat; text: string; color?: string; size?: number }[];
+  /** small countries get a tappable dot */
+  markers?: { id: string; at: LonLat; fill: string }[];
+  /** rings drawn at a fixed km radius */
+  circles?: { at: LonLat; km: number; color: string }[];
+}
+
+export interface MapHandle {
+  flyTo: (center: LonLat, zoom?: number, ms?: number) => void;
+  fitBox: (bbox: [number, number, number, number], ms?: number) => void;
+  view: () => { center: LonLat; zoom: number };
+}
+
+interface Props {
+  scene: Scene;
+  projection?: ProjectionKind;
+  center?: LonLat;
+  zoom?: number;
+  minZoom?: number;
+  maxZoom?: number;
+  interactive?: boolean;
+  onTap?: (p: LonLat, hit: string | undefined) => void;
+  /** which shapes a tap can hit: countries, or physical feature ids */
+  hit?: 'countries' | string[];
+  className?: string;
+  ariaLabel?: string;
+  /** azimuthal only: how many km from the centre to the edge of the shorter side */
+  azKm?: number;
+}
+
+const C = {
+  sea: '#D5E5EE',
+  seaShelf: '#E4EFF4',
+  seaDeep: '#C9DEE9',
+  land: '#FBFAF6',
+  border: '#C9BFAC',
+  coast: '#9DB3C1',
+  neutral: '#EEEAE0',
+  grat: 'rgba(31,95,139,0.07)',
+  relief: 'rgba(150,120,80,0.16)',
+};
+
+const DEG = 180 / Math.PI;
+
+export const MapView = forwardRef<MapHandle, Props>(function MapView(
+  { scene, projection = 'globe', center = [10, 25], zoom = 1, minZoom = 0.8, maxZoom = 60, interactive = true, onTap, hit = 'countries', className, ariaLabel, azKm = 3000 },
+  ref,
+) {
+  const wrap = useRef<HTMLDivElement>(null);
+  const canvas = useRef<HTMLCanvasElement>(null);
+  const shapes = useShapes();
+  const st = useRef({
+    center: center as LonLat,
+    zoom,
+    w: 0,
+    h: 0,
+    dpr: 1,
+    dragging: false,
+    hi: null as Map<string, Geo> | null,
+    anim: 0,
+    vel: [0, 0] as [number, number],
+    raf: 0,
+  });
+  const props = useRef({ scene, projection, onTap, hit, minZoom, maxZoom, shapes, azKm, interactive });
+  props.current = { scene, projection, onTap, hit, minZoom, maxZoom, shapes, azKm, interactive };
+
+  const makeProj = (): GeoProjection => {
+    const s = st.current;
+    const kind = props.current.projection;
+    const base = Math.min(s.w, s.h) / 2;
+    if (kind === 'flat') {
+      const p = geoEqualEarth().rotate([-s.center[0], 0]).center([0, s.center[1]]).translate([s.w / 2, s.h / 2]);
+      p.scale((s.w / 5.5) * s.zoom);
+      return p;
+    }
+    if (kind === 'azimuthal') {
+      return geoAzimuthalEquidistant().rotate([-s.center[0], -s.center[1]]).translate([s.w / 2, s.h / 2]).scale(((base * 0.92) / (props.current.azKm / 6371)) * s.zoom).clipAngle(179.9);
+    }
+    return geoOrthographic().rotate([-s.center[0], -s.center[1]]).translate([s.w / 2, s.h / 2]).scale(base * 0.92 * s.zoom).clipAngle(90).precision(0.4);
+  };
+
+  const draw = () => {
+    const cv = canvas.current;
+    const sh = props.current.shapes;
+    const s = st.current;
+    if (!cv || !s.w) return;
+    const ctx = cv.getContext('2d')!;
+    const sc = props.current.scene;
+    const kind = props.current.projection;
+    ctx.setTransform(s.dpr, 0, 0, s.dpr, 0, 0);
+    ctx.clearRect(0, 0, s.w, s.h);
+    const proj = makeProj();
+    const path = geoPath(proj, ctx);
+    const globe = kind === 'globe';
+    const r = proj.scale();
+
+    // sphere
+    if (globe) {
+      const [cx, cy] = proj.translate();
+      ctx.save();
+      ctx.shadowColor = 'rgba(24,34,46,0.18)';
+      ctx.shadowBlur = 28;
+      ctx.shadowOffsetY = 10;
+      ctx.beginPath();
+      ctx.arc(cx, cy, r, 0, Math.PI * 2);
+      ctx.fillStyle = props.current.scene.depth === false ? C.sea : C.seaShelf;
+      ctx.fill();
+      ctx.restore();
+    } else {
+      ctx.beginPath();
+      path({ type: 'Sphere' });
+      ctx.fillStyle = kind === 'azimuthal' ? '#FBFAF6' : C.sea;
+      ctx.fill();
+    }
+
+    if (!sh) return;
+    const useHi = !s.dragging && s.zoom >= 2.2 && s.hi;
+    const cshape = (id: string) => (useHi && s.hi!.get(id)) || sh.countries.get(id);
+
+    if (sc.depth !== false && kind !== 'azimuthal') {
+      for (const d of sh.depth) {
+        ctx.beginPath();
+        path(d);
+        ctx.fillStyle = d.properties.id === 'd200' ? C.sea : C.seaDeep;
+        ctx.fill();
+      }
+    }
+
+    if (sc.graticule) {
+      ctx.beginPath();
+      path(geoGraticule10());
+      ctx.strokeStyle = C.grat;
+      ctx.lineWidth = 1;
+      ctx.stroke();
+    }
+
+    // physical fills drawn under the land (seas, straits)
+    const phys = sc.physical ?? [];
+    const isWater = (id: string) => id.startsWith('sea:') || id.startsWith('oc:') || id.startsWith('st:');
+    const physUnder = phys.filter((p) => isWater(p.id));
+    const physOver = phys.filter((p) => !isWater(p.id));
+    const drawPhys = (list: PhysicalDraw[]) => {
+      for (const p of list) {
+        const g = sh.physical.get(p.id);
+        if (!g) continue;
+        ctx.beginPath();
+        path(g);
+        const line = g.geometry.type.includes('Line');
+        if (p.fill && !line) {
+          ctx.fillStyle = p.fill;
+          ctx.fill();
+        }
+        if (p.stroke || line) {
+          ctx.strokeStyle = p.stroke ?? '#4F8DB5';
+          ctx.lineWidth = p.width ?? 1.6;
+          ctx.setLineDash(p.dash ?? []);
+          ctx.lineJoin = 'round';
+          ctx.lineCap = 'round';
+          ctx.stroke();
+          ctx.setLineDash([]);
+        }
+      }
+    };
+    drawPhys(physUnder);
+
+    if (sc.land !== false) {
+      // plain land in one pass, coloured countries one by one
+      const fill = sc.countryFill;
+      ctx.beginPath();
+      const coloured: [Geo, string][] = [];
+      for (const [id] of sh.countries) {
+        const g = cshape(id)!;
+        const f = fill?.(id);
+        if (f) coloured.push([g, f]);
+        else path(g);
+      }
+      for (const g of sh.neutral) path(g);
+      ctx.fillStyle = C.land;
+      ctx.fill();
+      for (const [g, f] of coloured) {
+        ctx.beginPath();
+        path(g);
+        ctx.fillStyle = f;
+        ctx.fill();
+      }
+      if (sc.relief) drawRelief(ctx, path, sh);
+      // borders
+      if (sc.borders !== false) {
+        ctx.beginPath();
+        for (const [id] of sh.countries) path(cshape(id)!);
+        ctx.strokeStyle = C.border;
+        ctx.lineWidth = s.zoom > 3 ? 0.9 : 0.6;
+        ctx.stroke();
+      } else {
+        // coastline only
+        ctx.beginPath();
+        for (const [id] of sh.countries) path(cshape(id)!);
+        for (const g of sh.neutral) path(g);
+        ctx.strokeStyle = 'rgba(120,140,150,0.35)';
+        ctx.lineWidth = 0.6;
+        ctx.stroke();
+      }
+    }
+    drawPhys(physOver);
+
+    for (const l of sc.lines ?? []) {
+      ctx.beginPath();
+      path({ type: 'LineString', coordinates: l.coords });
+      ctx.strokeStyle = l.color;
+      ctx.lineWidth = l.width ?? 2.5;
+      ctx.setLineDash(l.dash ?? []);
+      ctx.lineCap = 'round';
+      ctx.stroke();
+      ctx.setLineDash([]);
+    }
+    for (const c of sc.circles ?? []) {
+      ctx.beginPath();
+      path(geoCircleAt(c.at, c.km));
+      ctx.strokeStyle = c.color;
+      ctx.lineWidth = 1.5;
+      ctx.setLineDash([5, 5]);
+      ctx.stroke();
+      ctx.setLineDash([]);
+    }
+
+    // sphere rim and soft light
+    if (globe) {
+      const [cx, cy] = proj.translate();
+      const g = ctx.createRadialGradient(cx - r * 0.35, cy - r * 0.4, r * 0.1, cx, cy, r);
+      g.addColorStop(0, 'rgba(255,255,255,0.18)');
+      g.addColorStop(0.6, 'rgba(255,255,255,0)');
+      g.addColorStop(1, 'rgba(24,34,46,0.10)');
+      ctx.beginPath();
+      ctx.arc(cx, cy, r, 0, Math.PI * 2);
+      ctx.fillStyle = g;
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(31,95,139,0.25)';
+      ctx.lineWidth = 1;
+      ctx.stroke();
+    }
+
+    const visible = (p: LonLat) => !globe || geoDistance(p, s.center) < Math.PI / 2 - 0.02;
+    for (const m of sc.markers ?? []) {
+      if (!visible(m.at)) continue;
+      const xy = proj(m.at);
+      if (!xy) continue;
+      ctx.beginPath();
+      ctx.arc(xy[0], xy[1], Math.min(7, 3 + s.zoom), 0, Math.PI * 2);
+      ctx.fillStyle = m.fill;
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(24,34,46,0.35)';
+      ctx.lineWidth = 1;
+      ctx.stroke();
+    }
+    for (const p of sc.pins ?? []) {
+      if (!visible(p.at)) continue;
+      const xy = proj(p.at);
+      if (!xy) continue;
+      drawPin(ctx, xy[0], xy[1], p);
+    }
+    for (const l of sc.labels ?? []) {
+      if (!visible(l.at)) continue;
+      const xy = proj(l.at);
+      if (!xy) continue;
+      ctx.font = `600 ${l.size ?? 15}px 'Outfit Variable', Outfit, sans-serif`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.lineWidth = 4;
+      ctx.strokeStyle = 'rgba(255,255,255,0.92)';
+      ctx.lineJoin = 'round';
+      ctx.strokeText(l.text, xy[0], xy[1]);
+      ctx.fillStyle = l.color ?? '#18222E';
+      ctx.fillText(l.text, xy[0], xy[1]);
+    }
+  };
+
+  const schedule = () => {
+    const s = st.current;
+    if (s.raf) return;
+    s.raf = requestAnimationFrame(() => {
+      s.raf = 0;
+      draw();
+    });
+  };
+
+  const clampZoom = (z: number) => Math.max(props.current.minZoom, Math.min(props.current.maxZoom, z));
+
+  const flyTo = (c: LonLat, z?: number, ms = 750) => {
+    const s = st.current;
+    const from = s.center, z0 = s.zoom, z1 = clampZoom(z ?? s.zoom);
+    const interp = geoInterpolate(from, c);
+    const t0 = performance.now();
+    const id = ++s.anim;
+    const step = () => {
+      if (id !== s.anim) return;
+      const t = Math.min(1, (performance.now() - t0) / ms);
+      const e = t < 0.5 ? 4 * t * t * t : 1 - (-2 * t + 2) ** 3 / 2;
+      s.center = interp(e) as LonLat;
+      // zoom out a little in the middle of long flights
+      const far = geoDistance(from, c);
+      const dip = Math.sin(Math.PI * e) * Math.min(0.6, far / 2);
+      s.zoom = Math.exp(Math.log(z0) + (Math.log(z1) - Math.log(z0)) * e) * (1 - dip * 0.5);
+      if (s.zoom < props.current.minZoom) s.zoom = props.current.minZoom;
+      draw();
+      if (t < 1) requestAnimationFrame(step);
+      else maybeHi();
+    };
+    if (ms <= 0) {
+      s.center = c;
+      s.zoom = z1;
+      draw();
+      maybeHi();
+    } else requestAnimationFrame(step);
+  };
+
+  const fitBox = (b: [number, number, number, number], ms = 750) => {
+    const lat = (b[1] + b[3]) / 2;
+    let lon = (b[0] + b[2]) / 2;
+    let wdeg = b[2] - b[0];
+    if (wdeg > 180) {
+      // crosses the antimeridian
+      wdeg = 360 - wdeg;
+      lon = lon + 180;
+    }
+    const ext = Math.max(wdeg * Math.cos((lat * Math.PI) / 180), b[3] - b[1], 3) / 2;
+    const k = props.current.projection === 'flat' ? 120 : 46;
+    flyTo([((lon + 540) % 360) - 180, lat], clampZoom(Math.min(k / ext, 30)), ms);
+  };
+
+  const maybeHi = () => {
+    const s = st.current;
+    if (s.zoom >= 1.6 && !s.hi) {
+      loadHiCountries().then((m) => {
+        s.hi = m;
+        schedule();
+      });
+    }
+  };
+
+  useImperativeHandle(ref, () => ({ flyTo, fitBox, view: () => ({ center: st.current.center, zoom: st.current.zoom }) }));
+
+  // redraw on scene or projection change
+  useEffect(() => {
+    schedule();
+  }, [scene, projection, shapes]);
+
+  // size
+  useEffect(() => {
+    const el = wrap.current!;
+    const ro = new ResizeObserver(() => {
+      const s = st.current;
+      const r = el.getBoundingClientRect();
+      s.w = r.width;
+      s.h = r.height;
+      s.dpr = Math.min(2, window.devicePixelRatio || 1);
+      const cv = canvas.current!;
+      cv.width = Math.round(r.width * s.dpr);
+      cv.height = Math.round(r.height * s.dpr);
+      draw();
+    });
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+
+  // gestures
+  useEffect(() => {
+    const el = canvas.current!;
+    const pts = new Map<number, { x: number; y: number }>();
+    let start: { x: number; y: number; t: number } | null = null;
+    let moved = false;
+    let pinch: { d: number; z: number } | null = null;
+    let last = { x: 0, y: 0, t: 0 };
+
+    const degPerPx = () => {
+      const p = makeProj();
+      return DEG / p.scale();
+    };
+
+    const panBy = (dx: number, dy: number) => {
+      const s = st.current;
+      const k = degPerPx();
+      const lat0 = s.center[1];
+      const coslat = props.current.projection === 'globe' ? 1 : Math.max(0.3, Math.cos((lat0 * Math.PI) / 180));
+      s.center = [((s.center[0] - (dx * k) / coslat + 540) % 360) - 180, Math.max(-85, Math.min(85, lat0 + dy * k))];
+    };
+
+    const down = (e: PointerEvent) => {
+      el.setPointerCapture(e.pointerId);
+      pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      st.current.anim++;
+      st.current.vel = [0, 0];
+      if (pts.size === 1) {
+        start = { x: e.clientX, y: e.clientY, t: performance.now() };
+        last = { x: e.clientX, y: e.clientY, t: performance.now() };
+        moved = false;
+      } else if (pts.size === 2 && props.current.interactive) {
+        const [a, b] = [...pts.values()];
+        pinch = { d: Math.hypot(a.x - b.x, a.y - b.y), z: st.current.zoom };
+        moved = true;
+      }
+    };
+    const move = (e: PointerEvent) => {
+      if (!pts.has(e.pointerId)) return;
+      const prev = pts.get(e.pointerId)!;
+      pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      const s = st.current;
+      if (!props.current.interactive) {
+        if (start && Math.hypot(e.clientX - start.x, e.clientY - start.y) > 12) moved = true;
+        return;
+      }
+      if (pts.size === 2 && pinch) {
+        const [a, b] = [...pts.values()];
+        const d = Math.hypot(a.x - b.x, a.y - b.y);
+        s.zoom = clampZoom((pinch.z * d) / pinch.d);
+        s.dragging = true;
+        schedule();
+        return;
+      }
+      const dx = e.clientX - prev.x, dy = e.clientY - prev.y;
+      if (start && Math.hypot(e.clientX - start.x, e.clientY - start.y) > 7) moved = true;
+      if (!moved) return;
+      s.dragging = true;
+      panBy(dx, dy);
+      const now = performance.now();
+      const dt = Math.max(1, now - last.t);
+      s.vel = [(e.clientX - last.x) / dt, (e.clientY - last.y) / dt];
+      last = { x: e.clientX, y: e.clientY, t: now };
+      schedule();
+    };
+    const up = (e: PointerEvent) => {
+      if (!pts.has(e.pointerId)) return;
+      pts.delete(e.pointerId);
+      const s = st.current;
+      if (pts.size < 2) pinch = null;
+      if (pts.size === 0) {
+        s.dragging = false;
+        if (!moved && start && performance.now() - start.t < 600) tap(e);
+        else if (moved && props.current.interactive) {
+          // a little momentum
+          let [vx, vy] = s.vel;
+          if (performance.now() - last.t > 80) vx = vy = 0;
+          const id = ++s.anim;
+          const glide = () => {
+            if (id !== s.anim) return;
+            vx *= 0.92;
+            vy *= 0.92;
+            if (Math.hypot(vx, vy) < 0.02) {
+              draw();
+              maybeHi();
+              return;
+            }
+            panBy(vx * 16, vy * 16);
+            draw();
+            requestAnimationFrame(glide);
+          };
+          requestAnimationFrame(glide);
+        }
+        start = null;
+      }
+    };
+    const tap = (e: PointerEvent) => {
+      const cb = props.current.onTap;
+      if (!cb) return;
+      const r = el.getBoundingClientRect();
+      const x = e.clientX - r.left, y = e.clientY - r.top;
+      const proj = makeProj();
+      const p = proj.invert?.([x, y]) as LonLat | null;
+      if (!p || isNaN(p[0])) return;
+      if (props.current.projection === 'globe' && geoDistance(p, st.current.center) > Math.PI / 2) return;
+      cb(p, hitTest(p, x, y, proj));
+    };
+    const hitTest = (p: LonLat, x: number, y: number, proj: GeoProjection): string | undefined => {
+      const sh = props.current.shapes;
+      if (!sh) return;
+      const h = props.current.hit;
+      // small markers first
+      let best: string | undefined, bd = 22;
+      for (const m of props.current.scene.markers ?? []) {
+        const xy = proj(m.at);
+        if (!xy) continue;
+        const d = Math.hypot(xy[0] - x, xy[1] - y);
+        if (d < bd) {
+          bd = d;
+          best = m.id;
+        }
+      }
+      if (best) return best;
+      if (h === 'countries') {
+        for (const [id, g] of sh.countries) if (inBox(g, p) && geoContains(g, p)) return id;
+        return;
+      }
+      for (const id of h) {
+        const g = sh.physical.get(id);
+        if (g && g.geometry.type.includes('Polygon') && geoContains(g, p)) return id;
+      }
+      return;
+    };
+    const wheel = (e: WheelEvent) => {
+      if (!props.current.interactive) return;
+      e.preventDefault();
+      const s = st.current;
+      s.anim++;
+      s.zoom = clampZoom(s.zoom * Math.exp(-e.deltaY * 0.0015));
+      schedule();
+      clearTimeout((wheel as unknown as { t: number }).t);
+      (wheel as unknown as { t: number }).t = window.setTimeout(maybeHi, 200);
+    };
+    el.addEventListener('pointerdown', down);
+    el.addEventListener('pointermove', move);
+    el.addEventListener('pointerup', up);
+    el.addEventListener('pointercancel', up);
+    el.addEventListener('wheel', wheel, { passive: false });
+    return () => {
+      el.removeEventListener('pointerdown', down);
+      el.removeEventListener('pointermove', move);
+      el.removeEventListener('pointerup', up);
+      el.removeEventListener('pointercancel', up);
+      el.removeEventListener('wheel', wheel);
+    };
+  }, []);
+
+  useEffect(() => {
+    maybeHi();
+  }, []);
+
+  return (
+    <div ref={wrap} className={'mapwrap ' + (className ?? '')} role="img" aria-label={ariaLabel ?? 'Map'}>
+      <canvas ref={canvas} />
+    </div>
+  );
+});
+
+const boxCache = new WeakMap<Geo, [number, number, number, number]>();
+function inBox(g: Geo, p: LonLat) {
+  let b = boxCache.get(g);
+  if (!b) {
+    let x0 = 180, y0 = 90, x1 = -180, y1 = -90;
+    const walk = (c: unknown): void => {
+      if (typeof (c as number[])[0] === 'number') {
+        const [x, y] = c as number[];
+        if (x < x0) x0 = x;
+        if (x > x1) x1 = x;
+        if (y < y0) y0 = y;
+        if (y > y1) y1 = y;
+      } else (c as unknown[]).forEach(walk);
+    };
+    if (g.geometry.type !== 'GeometryCollection') walk(g.geometry.coordinates);
+    b = [x0 - 0.5, y0 - 0.5, x1 + 0.5, y1 + 0.5];
+    boxCache.set(g, b);
+  }
+  return p[0] >= b[0] && p[0] <= b[2] && p[1] >= b[1] && p[1] <= b[3];
+}
+
+function geoCircleAt(at: LonLat, kmR: number) {
+  const steps = 72;
+  const coords: LonLat[] = [];
+  const d = kmR / 6371;
+  const lat1 = (at[1] * Math.PI) / 180, lon1 = (at[0] * Math.PI) / 180;
+  for (let i = 0; i <= steps; i++) {
+    const t = (i / steps) * 2 * Math.PI;
+    const lat2 = Math.asin(Math.sin(lat1) * Math.cos(d) + Math.cos(lat1) * Math.sin(d) * Math.cos(t));
+    const lon2 = lon1 + Math.atan2(Math.sin(t) * Math.sin(d) * Math.cos(lat1), Math.cos(d) - Math.sin(lat1) * Math.sin(lat2));
+    coords.push([(lon2 * 180) / Math.PI, (lat2 * 180) / Math.PI]);
+  }
+  return { type: 'LineString' as const, coordinates: coords };
+}
+
+function drawRelief(ctx: CanvasRenderingContext2D, path: ReturnType<typeof geoPath>, sh: Shapes) {
+  for (const [id, g] of sh.physical) {
+    if (!id.startsWith('rg:')) continue;
+    ctx.beginPath();
+    path(g);
+    ctx.fillStyle = C.relief;
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(140,110,70,0.18)';
+    ctx.lineWidth = 0.8;
+    ctx.stroke();
+  }
+}
+
+function drawPin(ctx: CanvasRenderingContext2D, x: number, y: number, p: Pin) {
+  const col = p.color ?? '#D9732B';
+  ctx.save();
+  if (p.kind === 'dot' || p.kind === 'ring' || p.kind === 'star') {
+    ctx.beginPath();
+    ctx.arc(x, y, p.kind === 'ring' ? 9 : 6.5, 0, Math.PI * 2);
+    if (p.kind === 'ring') {
+      ctx.strokeStyle = col;
+      ctx.lineWidth = 3;
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.arc(x, y, 3, 0, Math.PI * 2);
+      ctx.fillStyle = col;
+      ctx.fill();
+    } else {
+      ctx.shadowColor = 'rgba(24,34,46,0.3)';
+      ctx.shadowBlur = 4;
+      ctx.fillStyle = col;
+      ctx.fill();
+      ctx.shadowBlur = 0;
+      ctx.lineWidth = 2;
+      ctx.strokeStyle = '#fff';
+      ctx.stroke();
+    }
+  } else {
+    ctx.translate(x, y);
+    ctx.shadowColor = 'rgba(24,34,46,0.3)';
+    ctx.shadowBlur = 6;
+    ctx.shadowOffsetY = 2;
+    ctx.beginPath();
+    ctx.moveTo(0, 0);
+    ctx.bezierCurveTo(-3, -8, -10, -12, -10, -21);
+    ctx.arc(0, -21, 10, Math.PI, 0);
+    ctx.bezierCurveTo(10, -12, 3, -8, 0, 0);
+    ctx.fillStyle = col;
+    ctx.fill();
+    ctx.shadowBlur = 0;
+    ctx.beginPath();
+    ctx.arc(0, -21, 4, 0, Math.PI * 2);
+    ctx.fillStyle = '#fff';
+    ctx.fill();
+  }
+  if (p.label) {
+    ctx.restore();
+    ctx.save();
+    ctx.font = `600 15px 'Outfit Variable', Outfit, sans-serif`;
+    ctx.textAlign = 'center';
+    ctx.lineWidth = 4;
+    ctx.strokeStyle = 'rgba(255,255,255,0.95)';
+    ctx.lineJoin = 'round';
+    const ty = p.kind === 'pin' || !p.kind ? y - 38 : y - 14;
+    ctx.strokeText(p.label, x, ty);
+    ctx.fillStyle = '#18222E';
+    ctx.fillText(p.label, x, ty);
+  }
+  ctx.restore();
+}

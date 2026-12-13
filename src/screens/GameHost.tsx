@@ -1,0 +1,60 @@
+import { useMemo, useState, type ComponentType } from 'react';
+import { useRoute, back } from '../lib/router';
+import { useData } from '../data/useAtlas';
+import { gameDef } from '../games/registry';
+import { useSettings } from '../store/settings';
+import type { SetKey } from '../data/sets';
+import type { GameProps } from '../games/common';
+import { NameAll, FindIt, FlagCall, CapitalCall } from '../games/quiz';
+import { PinDrop, TracePick, BareEarth, ShapeUp } from '../games/mapgames';
+import { AnchorPin, FurtherNorth, StraightLine, BorderRun, NeighbourRing, Joins, LineUp } from '../games/relations';
+import { Bearing, Warmer, Clues, FiveTaps } from '../games/daily';
+import { GameFrame } from '../ui/kit';
+
+const COMPONENTS: Record<string, ComponentType<GameProps>> = {
+  'name-all': NameAll,
+  'find-it': FindIt,
+  'flag-call': FlagCall,
+  'capital-call': CapitalCall,
+  'pin-drop': PinDrop,
+  'trace-pick': TracePick,
+  'bare-earth': BareEarth,
+  'shape-up': ShapeUp,
+  'anchor-pin': AnchorPin,
+  'further-north': FurtherNorth,
+  'straight-line': StraightLine,
+  'border-run': BorderRun,
+  'neighbour-ring': NeighbourRing,
+  joins: Joins,
+  'line-up': LineUp,
+  bearing: Bearing,
+  warmer: Warmer,
+  clues: Clues,
+  'five-taps': FiveTaps,
+};
+
+const newSeed = () => Math.random().toString(36).slice(2);
+
+export default function GameHost({ id }: { id: string }) {
+  const { q } = useRoute();
+  const data = useData()!;
+  const settings = useSettings();
+  const def = gameDef(id);
+  const [seed, setSeed] = useState(newSeed);
+  const daily = q.get('daily') ?? undefined;
+  const cfg = useMemo(
+    () => ({
+      set: ((q.get('set') as SetKey) || def?.defaultSet || 'countries') as SetKey,
+      n: Number(q.get('n') ?? def?.defaultN ?? 10),
+      territories: settings.territories,
+      region: q.get('region') || undefined,
+      daily,
+      seed,
+    }),
+    [seed, q.toString()],
+  );
+  const Comp = COMPONENTS[id];
+  const exit = () => back(daily ? 'daily' : 'play');
+  if (!Comp || !def) return <GameFrame title="Not found" onClose={exit}><div className="empty">That game could not be found.</div></GameFrame>;
+  return <Comp key={seed} cfg={cfg} data={data} exit={exit} again={() => setSeed(newSeed())} />;
+}
