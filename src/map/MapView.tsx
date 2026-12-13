@@ -435,7 +435,17 @@ export const MapView = forwardRef<MapHandle, Props>(function MapView(
     };
 
     const down = (e: PointerEvent) => {
-      el.setPointerCapture(e.pointerId);
+      // A primary pointer starts a fresh gesture, so drop any pointer whose
+      // release we never heard about (it would otherwise look like a pinch).
+      if (e.isPrimary) {
+        pts.clear();
+        pinch = null;
+      }
+      try {
+        el.setPointerCapture(e.pointerId);
+      } catch {
+        /* capture is a nicety */
+      }
       pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
       st.current.anim++;
       st.current.vel = [0, 0];
@@ -559,12 +569,14 @@ export const MapView = forwardRef<MapHandle, Props>(function MapView(
     el.addEventListener('pointermove', move);
     el.addEventListener('pointerup', up);
     el.addEventListener('pointercancel', up);
+    el.addEventListener('lostpointercapture', up);
     el.addEventListener('wheel', wheel, { passive: false });
     return () => {
       el.removeEventListener('pointerdown', down);
       el.removeEventListener('pointermove', move);
       el.removeEventListener('pointerup', up);
       el.removeEventListener('pointercancel', up);
+      el.removeEventListener('lostpointercapture', up);
       el.removeEventListener('wheel', wheel);
     };
   }, []);

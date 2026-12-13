@@ -64,7 +64,7 @@ export function PinDrop({ cfg, data, exit, again }: GameProps) {
     setNear(null);
     r.next();
   };
-  const noun = it.set === 'capitals' ? `capital of ${it.country?.name}` : it.kind.toLowerCase();
+  const noun = it.set === 'capitals' ? `capital of ${it.country?.name}` : it.set === 'cities' && it.country ? `city in ${it.country.name}` : it.kind.toLowerCase();
   return (
     <GameFrame
       title="Pin Drop"
