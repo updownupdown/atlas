@@ -7,7 +7,7 @@ import { fold } from '../data/match';
 export function GameRow({ g, onClick }: { g: GameDef; onClick?: () => void }) {
   return (
     <button className="gamerow" onClick={onClick ?? (() => go(`setup/${g.id}`))}>
-      <span className="ic" style={{ background: g.tint, color: g.ink }}>
+      <span className="ic plain" style={{ color: g.ink }}>
         <Icon name={g.icon} />
       </span>
       <span className="txt">
@@ -27,7 +27,7 @@ export function Play() {
     if (searching) input.current?.focus();
   }, [searching]);
   const fq = fold(q);
-  const shown = GAMES.filter((g) => !fq || fold(g.name + ' ' + g.blurb).includes(fq));
+  const shown = GAMES.filter((g) => g.family !== 'daily').filter((g) => !fq || fold(g.name + ' ' + g.blurb).includes(fq));
   const close = () => {
     setQ('');
     setSearching(false);
@@ -63,7 +63,6 @@ export function Play() {
                 <GameRow key={g.id} g={g} onClick={g.daily ? () => go(`game/${g.id}?practice=1`) : undefined} />
               ))}
           </div>
-          {f.key === 'daily' && <p className="muted small" style={{ margin: 0 }}>From here these are practice rounds. Today's puzzles are on the Today page.</p>}
         </div>
       ))}
       {shown.length === 0 && <div className="empty">No games match “{q}”</div>}

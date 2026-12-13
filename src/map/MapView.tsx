@@ -78,11 +78,12 @@ interface Props {
 }
 
 const C = {
-  sea: '#D5E5EE',
-  seaShelf: '#E4EFF4',
-  seaDeep: '#C9DEE9',
-  land: '#FBFAF6',
-  border: '#C9BFAC',
+  sea: '#D3E6EF',
+  seaShelf: '#E2EEF3',
+  seaDeep: '#C2DAE7',
+  land: '#FAF7EF',
+  border: '#CDBFA5',
+  shore: 'rgba(255,255,255,0.7)',
   coast: '#9DB3C1',
   neutral: '#EEEAE0',
   grat: 'rgba(31,95,139,0.07)',
@@ -183,8 +184,16 @@ export const MapView = forwardRef<MapHandle, Props>(function MapView(
     // sphere
     if (globe) {
       const [cx, cy] = proj.translate();
+      // a thin pale atmosphere around the globe
+      const air = ctx.createRadialGradient(cx, cy, r * 0.97, cx, cy, r * 1.09);
+      air.addColorStop(0, 'rgba(150,195,222,0.45)');
+      air.addColorStop(1, 'rgba(150,195,222,0)');
+      ctx.beginPath();
+      ctx.arc(cx, cy, r * 1.09, 0, Math.PI * 2);
+      ctx.fillStyle = air;
+      ctx.fill();
       ctx.save();
-      ctx.shadowColor = 'rgba(24,34,46,0.18)';
+      ctx.shadowColor = 'rgba(24,34,46,0.16)';
       ctx.shadowBlur = 28;
       ctx.shadowOffsetY = 10;
       ctx.beginPath();
@@ -281,14 +290,24 @@ export const MapView = forwardRef<MapHandle, Props>(function MapView(
       }
       for (const g of sh.neutral) plain.push((useHi && s.hi!.get(g.properties.id)) || g);
       const [plainF, plainL] = shapePath(plain, true);
-      ctx.fillStyle = C.land;
-      ctx.fill(plainF);
+      const groups: [string, Path2D][] = [[C.land, plainF]];
       const outlines: Path2D[] = [plainL ?? plainF];
       for (const [f, list] of byColour) {
         const [cf, cl] = shapePath(list, true);
-        ctx.fillStyle = f;
-        ctx.fill(cf);
+        groups.push([f, cf]);
         outlines.push(cl ?? cf);
+      }
+      // a soft pale line along every shore, like a printed map; the land
+      // fills cover it everywhere but on the sea side of the coast
+      if (kind !== 'azimuthal') {
+        ctx.lineJoin = 'round';
+        ctx.strokeStyle = C.shore;
+        ctx.lineWidth = s.zoom > 3 ? 3.2 : 2.4;
+        for (const o of outlines) ctx.stroke(o);
+      }
+      for (const [f, p] of groups) {
+        ctx.fillStyle = f;
+        ctx.fill(p);
       }
       if (sc.relief) drawRelief(ctx, shapePath, sh);
       ctx.lineJoin = 'round';
@@ -328,14 +347,15 @@ export const MapView = forwardRef<MapHandle, Props>(function MapView(
     if (globe) {
       const [cx, cy] = proj.translate();
       const g = ctx.createRadialGradient(cx - r * 0.35, cy - r * 0.4, r * 0.1, cx, cy, r);
-      g.addColorStop(0, 'rgba(255,255,255,0.18)');
-      g.addColorStop(0.6, 'rgba(255,255,255,0)');
-      g.addColorStop(1, 'rgba(24,34,46,0.10)');
+      g.addColorStop(0, 'rgba(255,255,255,0.22)');
+      g.addColorStop(0.55, 'rgba(255,255,255,0)');
+      g.addColorStop(0.9, 'rgba(31,70,100,0.06)');
+      g.addColorStop(1, 'rgba(31,70,100,0.16)');
       ctx.beginPath();
       ctx.arc(cx, cy, r, 0, Math.PI * 2);
       ctx.fillStyle = g;
       ctx.fill();
-      ctx.strokeStyle = 'rgba(31,95,139,0.25)';
+      ctx.strokeStyle = 'rgba(31,95,139,0.18)';
       ctx.lineWidth = 1;
       ctx.stroke();
     }

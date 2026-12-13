@@ -123,9 +123,9 @@ export function Bearing({ cfg, data, exit, again }: GameProps) {
         ) : null
       }
     >
-      <Prompt q="Which country is this?" hint="Each guess shows how far and which way to go" />
+      <Prompt small q="Which country is this?" hint="Each guess shows how far and which way to go" />
       <div className="outlinestage">
-        <div className="outlinebox">{outline ? <Outline g={outline} colour={done ? (won ? GOOD : HI) : '#18222E'} size={200} /> : <div className="spin" />}</div>
+        <div className="outlinebox">{outline ? <Outline g={outline} colour={done ? (won ? GOOD : HI) : undefined} size={200} /> : <div className="spin" />}</div>
       </div>
       <div className="guesses">
         {rows.map((r) => (
@@ -220,7 +220,7 @@ export function Warmer({ cfg, data, exit, again }: GameProps) {
         ) : null
       }
     >
-      <Prompt q="Find the mystery country" hint={`Guesses glow warmer the closer they are · ${st.guesses.length} so far`} />
+      <Prompt small q="Find the mystery country" hint={`Guesses glow warmer the closer they are · ${st.guesses.length} so far`} />
       <GameMap ref={map} scene={scene} label="Globe coloured by how close each guess is" />
       <div className="warmscale" aria-hidden="true">
         <span>Far</span>
@@ -289,7 +289,7 @@ export function Clues({ cfg, data, exit, again }: GameProps) {
         ) : null
       }
     >
-      <Prompt q="Guess the mystery country" hint="Arrows show whether the answer has more or fewer people, and more or less land" />
+      <Prompt small q="Guess the mystery country" hint="Arrows show whether the answer has more or fewer people, and more or less land" />
       <div className="cluegrid" role="table">
         <div className="ch" role="row">
           <span role="columnheader">Guess</span>

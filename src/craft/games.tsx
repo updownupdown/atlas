@@ -132,7 +132,7 @@ export function CrossSection({ cfg, exit, again }: GameProps) {
         </>
       }
     >
-      <Prompt q="Which profile matches the ground from A to B?" hint={`Contours every ${q.t.interval} m`} />
+      <Prompt small q="Which profile matches the ground from A to B?" hint={`Contours every ${q.t.interval} m`} />
       <TopoView
         key={r.i}
         t={q.t}
@@ -211,7 +211,7 @@ export function LayOfTheLand({ cfg, exit, again }: GameProps) {
         </>
       }
     >
-      <Prompt q="What landform is inside the circle?" hint={`Contours every ${q.t.interval} m`} />
+      <Prompt small q="What landform is inside the circle?" hint={`Contours every ${q.t.interval} m`} />
       <TopoView key={r.i} t={q.t} allow3D={!!r.result} label="Contour map with a circle in the middle" overlay={{ areas: [{ p: [0.5, 0.5], r: 0.3, color: 'rgba(24,34,46,0.55)' }], scaleBar: true }} />
     </GameFrame>
   );
@@ -268,7 +268,7 @@ export function Runoff({ cfg, exit, again }: GameProps) {
         )
       }
     >
-      <Prompt q="Rain falls on the dot. Which way does it run?" hint={`Contours every ${q.t.interval} m`} />
+      <Prompt small q="Rain falls on the dot. Which way does it run?" hint={`Contours every ${q.t.interval} m`} />
       <TopoView
         key={r.i}
         t={q.t}
@@ -371,7 +371,7 @@ export function InView({ cfg, exit, again }: GameProps) {
         </>
       }
     >
-      <Prompt q="Standing at A, can you see someone at B?" hint={`Contours every ${q.t.interval} m`} />
+      <Prompt small q="Standing at A, can you see someone at B?" hint={`Contours every ${q.t.interval} m`} />
       <TopoView
         key={r.i}
         t={q.t}
@@ -448,7 +448,7 @@ export function PaceIt({ cfg, exit, again }: GameProps) {
         </>
       }
     >
-      <Prompt q={isTime ? 'Walking at 5 km/h, how many minutes from A to B?' : 'How far is it from A to B in a straight line?'} hint="Use the scale bar" />
+      <Prompt small q={isTime ? 'Walking at 5 km/h, how many minutes from A to B?' : 'How far is it from A to B in a straight line?'} hint="Use the scale bar" />
       <TopoView
         key={r.i}
         t={q.t}
@@ -523,7 +523,7 @@ export function TakeBearing({ cfg, exit, again }: GameProps) {
         </>
       }
     >
-      <Prompt q="What is the bearing from A to B?" hint={q.rotate ? 'This map is turned. Follow the north arrow.' : 'Degrees clockwise from north'} />
+      <Prompt small q="What is the bearing from A to B?" hint={q.rotate ? 'This map is turned. Follow the north arrow.' : 'Degrees clockwise from north'} />
       <TopoView
         key={r.i}
         t={q.t}
@@ -612,7 +612,7 @@ export function TrueSize({ cfg, data, exit, again }: GameProps) {
         </>
       }
     >
-      <Prompt q="Which is bigger in real life?" hint={r.result ? 'Both shown at their true size' : 'On a Mercator map'} />
+      <Prompt small q="Which is bigger in real life?" hint={r.result ? 'Both shown at their true size' : 'On a Mercator map'} />
       {gx && gy ? (
         r.result ? <TrueCompare a={gx} b={gy} na={q.x.name} nb={q.y.name} /> : <MercatorWorld shapes={shapes!} a={gx} b={gy} />
       ) : (
@@ -809,7 +809,7 @@ export function Coordinates({ cfg, data, exit, again }: GameProps) {
         )
       }
     >
-      <Prompt
+      <Prompt small
         q={q.kind === 'place' ? <>Move the crosshair to <span className="num" style={{ color: 'var(--amber-ink)' }}>{fmtLL(q.at)}</span></> : 'What are the coordinates of the green dot?'}
         hint="Lines every 30°, thin lines every 10°"
       />

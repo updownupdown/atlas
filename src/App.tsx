@@ -47,7 +47,7 @@ export function App() {
   return (
     <div className="app">
       <CrashGuard key={top} onBack={() => go('play', true)}>{body}</CrashGuard>
-      {(isTab || top === 'setup') && (
+      {isTab && (
         <nav className="tabbar" aria-label="Sections">
           {TABS.map((t) => (
             <button key={t.key} className={'tab' + (tab === t.key ? ' on' : '')} aria-current={tab === t.key ? 'page' : undefined} onClick={() => go(t.key, true)}>

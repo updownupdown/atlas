@@ -309,11 +309,14 @@ export function FlagCall({ cfg, data, exit, again }: GameProps) {
         )
       }
     >
-      <Prompt q="Whose flag is this?" />
-      <div className="center" style={{ padding: '8px 20px 16px' }}>
-        <Flag iso2={q.country!.iso2} width={240} alt="A flag to name" />
+      <Prompt small q="Whose flag is this?" />
+      <div className={'flagstage' + (r.result ? ' answered' : '')}>
+        <div className="sp" />
+        <div className="flagbox">
+          <Flag iso2={q.country!.iso2} width={280} alt="A flag to name" />
+        </div>
+        <div className="mapslot">{r.result && <MiniMap it={q} data={data} />}</div>
       </div>
-      {r.result && <MiniMap it={q} data={data} />}
     </GameFrame>
   );
 }

@@ -16,43 +16,61 @@ export function Setup({ id }: { id: string }) {
   const { q } = useRoute();
   const settings = useSettings();
   const data = useData()!;
-  const saved = JSON.parse(localStorage.getItem('atlas.setup.' + id) || '{}') as { set?: SetKey; region?: string };
+  const saved = JSON.parse(localStorage.getItem('atlas.setup.' + id) || '{}') as { set?: SetKey; region?: string; mode?: string };
   const [set, setSet] = useState<SetKey | undefined>(() => {
     const want = (q.get('set') as SetKey) || saved.set;
     return g && want && g.sets.includes(want) ? want : g?.defaultSet;
   });
   const [region, setRegion] = useState<string>(() => q.get('region') ?? saved.region ?? '');
+  const [mode, setMode] = useState<string | undefined>(() => {
+    const want = q.get('mode') || saved.mode;
+    return g?.modes?.some((m) => m.key === want) ? want! : g?.defaultMode;
+  });
   if (!g) return <div className="page"><div className="empty">That game could not be found.</div></div>;
 
-  const showRegions = g.regions && set != null;
-  const pool = set ? poolFor(data, { set, territories: settings.territories, region: region || undefined }) : [];
+  const showRegions = g.regions && (set != null || !!g.modes);
+  const pool = set ? poolFor(data, { set, territories: settings.territories, region: region || undefined, mode }) : [];
   const start = () => {
-    localStorage.setItem('atlas.setup.' + id, JSON.stringify({ set, region }));
+    localStorage.setItem('atlas.setup.' + id, JSON.stringify({ set, region, mode }));
     const p = new URLSearchParams();
     if (set) p.set('set', set);
     if (region && showRegions) p.set('region', region);
+    if (mode) p.set('mode', mode);
     go(`game/${id}?${p}`);
   };
 
   return (
     <div className="page setup">
-      <div className="page-head" style={{ alignItems: 'center' }}>
-        <button className="iconbtn" aria-label="Back" onClick={() => back('play')}>
-          <Icon name="back" />
-        </button>
-        <div className="grow" />
+      <div className="setuphead">
+        <h1 style={{ color: g.ink }}>
+          <Icon name={g.icon} size={28} />
+          {g.name}
+        </h1>
+        <p>{g.about}</p>
       </div>
-      <div className="section">
-        <div className="row" style={{ alignItems: 'flex-start' }}>
-          <span className="ic big" style={{ background: g.tint, color: g.ink, width: 56, height: 56, borderRadius: 16 }}>
-            <Icon name={g.icon} size={28} />
-          </span>
-          <div className="grow">
-            <h1 style={{ margin: 0, fontSize: 28, fontWeight: 600 }}>{g.name}</h1>
-            <p className="muted" style={{ margin: '2px 0 0' }}>{g.blurb}</p>
+      <div className="setupbody">
+      {g.modes && (
+        <div className="section">
+          <h2>{g.modeLabel ?? 'Options'}</h2>
+          <div className="optlist" role="radiogroup" aria-label={g.modeLabel ?? 'Options'}>
+            {g.modes.map((m) => {
+              const on = mode === m.key;
+              return (
+                <button key={m.key} className={'opt' + (on ? ' on' : '')} role="radio" aria-checked={on} onClick={() => setMode(m.key)}>
+                  <span className="ic">
+                    <Icon name={m.icon} size={22} />
+                  </span>
+                  <span className="grow">
+                    <b>{m.label}</b>
+                    <span className="d">{m.d}</span>
+                  </span>
+                  <span className="radio" aria-hidden="true" />
+                </button>
+              );
+            })}
           </div>
         </div>
-      </div>
+      )}
 
       {g.sets.length > 1 && (
         <div className="section">
@@ -103,14 +121,18 @@ export function Setup({ id }: { id: string }) {
           <p className="muted" style={{ margin: 0 }}>
             {pool.length} {setDef(set).label.toLowerCase()}
             {showRegions && region ? ` in ${region}` : ''}
-            {set && COUNTRYISH.includes(set) ? (settings.territories ? ', territories included' : ', without territories') : ''}.
+            {set && COUNTRYISH.includes(set) && !(set === 'flags' && mode) ? (settings.territories ? ', territories included' : ', without territories') : ''}.
             {g.id !== 'name-all' && ' Places you know less well turn up more often.'}
           </p>
         </div>
       )}
 
+      </div>
       <div className="startbar">
-        <button className="btn block amber" disabled={set != null && pool.length === 0} onClick={start}>
+        <button className="btn ghost" onClick={() => back('play')}>
+          <Icon name="back" /> Back
+        </button>
+        <button className="btn amber grow" disabled={set != null && pool.length === 0} onClick={start}>
           Start <Icon name="next" />
         </button>
       </div>

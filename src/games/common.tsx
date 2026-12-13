@@ -54,13 +54,16 @@ export function byId(data: AtlasData) {
   return m;
 }
 
-export function poolFor(data: AtlasData, cfg: { set: SetKey; territories: boolean; region?: string }) {
-  let pool = setItems(data, cfg.set, cfg.territories);
+export function poolFor(data: AtlasData, cfg: { set: SetKey; territories: boolean; region?: string; mode?: string }) {
+  // Flag Call picks countries, territories or both itself
+  const flagMode = cfg.set === 'flags' ? cfg.mode : undefined;
+  let pool = setItems(data, cfg.set, flagMode ? flagMode !== 'countries' : cfg.territories);
+  if (flagMode === 'minor') pool = pool.filter((it) => !it.country?.main);
   if (cfg.region) pool = pool.filter((it) => itemRegion(data, it) === cfg.region);
   return pool;
 }
 
-export function roundItems(data: AtlasData, cfg: { set: SetKey; n: number; territories: boolean; region?: string }, rand: Rand, filter?: (it: Item) => boolean): Item[] {
+export function roundItems(data: AtlasData, cfg: { set: SetKey; n: number; territories: boolean; region?: string; mode?: string }, rand: Rand, filter?: (it: Item) => boolean): Item[] {
   const { n } = cfg;
   let pool = poolFor(data, cfg);
   if (filter) pool = pool.filter(filter);

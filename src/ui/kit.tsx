@@ -91,9 +91,9 @@ export function GameFrame({
   );
 }
 
-export function Prompt({ q, hint }: { q: ReactNode; hint?: ReactNode }) {
+export function Prompt({ q, hint, small }: { q: ReactNode; hint?: ReactNode; small?: boolean }) {
   return (
-    <div className="prompt">
+    <div className={'prompt' + (small ? ' small' : '')}>
       <div className="q">{q}</div>
       {hint && <div className="hint">{hint}</div>}
     </div>

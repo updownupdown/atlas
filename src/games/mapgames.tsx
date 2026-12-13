@@ -220,7 +220,7 @@ export function BareEarth({ cfg, data, exit, again }: GameProps) {
         )
       }
     >
-      <Prompt q={`Name this ${it.kind.toLowerCase()}`} hint="No borders, no labels" />
+      <Prompt small q={`Name this ${it.kind.toLowerCase()}`} hint="No borders, no labels" />
       <GameMap key={it.key} scene={scene} box={itemBox(it, it.size > 800 ? 900 : 1500)} label="Map with no labels and one highlighted feature" />
     </GameFrame>
   );
@@ -241,7 +241,8 @@ function mainland(g: Geo): Geo {
   return { ...g, geometry: { type: 'MultiPolygon', coordinates: keep.map((p) => p.c) } };
 }
 
-export function Outline({ g, colour, size = 140 }: { g: Geo; colour: string; size?: number }) {
+/** A country's outline drawn like the globe: pale land on the sea, or tinted when colour is given. */
+export function Outline({ g, colour, size = 140 }: { g: Geo; colour?: string; size?: number }) {
   const d = useMemo(() => {
     const m = mainland(g);
     const c = geoCentroid(m);
@@ -250,7 +251,8 @@ export function Outline({ g, colour, size = 140 }: { g: Geo; colour: string; siz
   }, [g, size]);
   return (
     <svg viewBox={`0 0 ${size} ${size}`} width="100%" height="100%" aria-hidden="true">
-      <path d={d} fill={alpha(colour, 0.18)} stroke={colour} strokeWidth={1.6} strokeLinejoin="round" />
+      <path d={d} fill="none" stroke="#fff" strokeOpacity={0.75} strokeWidth={5} strokeLinejoin="round" />
+      <path d={d} fill={colour ? alpha(colour, 0.2) : '#FAF7EF'} stroke={colour ?? '#8FA9B8'} strokeWidth={colour ? 1.8 : 1.3} strokeLinejoin="round" />
     </svg>
   );
 }
@@ -323,7 +325,7 @@ export function ShapeUp({ cfg, data, exit, again }: GameProps) {
         )
       }
     >
-      <Prompt q="Match each outline to its name" hint="Tap a name, then its shape. Not to the same scale" />
+      <Prompt small q="Match each outline to its name" hint="Tap a name, then its shape. Not to the same scale" />
       {loading ? (
         <div className="center" style={{ flex: 1 }}><div className="spin" /></div>
       ) : (
@@ -334,7 +336,7 @@ export function ShapeUp({ cfg, data, exit, again }: GameProps) {
             const cls = 'shapecard' + (m ? ' good' : selShape === it ? ' sel' : wrong.includes(it.key) ? ' bad' : '');
             return (
               <button key={it.key} className={cls} disabled={m} aria-label={m ? it.name : 'An outline'} onClick={() => setSelShape(selShape === it ? null : it)}>
-                {geo && <Outline g={geo} colour={m ? GOOD : '#1F5F8B'} />}
+                {geo && <Outline g={geo} colour={m ? GOOD : undefined} />}
                 {m && <span className="cap">{it.name}</span>}
               </button>
             );
