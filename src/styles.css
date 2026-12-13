@@ -242,3 +242,5 @@ button { cursor: pointer; }
 .cluegrid .cell.y { background: #fbefcf; color: #7a5a12; }
 .cluegrid .cell.n { background: var(--surface-2); color: var(--ink-2); }
 .cluegrid .cr.hit .nm { color: var(--good); }
+.footer .answerrow > .btn { flex: none; }
+.answerrow .field { min-width: 0; }

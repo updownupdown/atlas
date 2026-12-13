@@ -126,7 +126,7 @@ export function AnswerBox<T extends Answerable>({
           ))}
         </div>
       )}
-      <div className="row" style={{ gap: 8 }}>
+      <div className="row answerrow" style={{ gap: 8 }}>
         <label className={'field grow' + (state ? ' ' + state : '')}>
           <span className="sr">{placeholder}</span>
           <input
