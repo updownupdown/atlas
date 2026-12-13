@@ -1,18 +1,19 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Rating } from 'ts-fsrs';
-import { GameFrame, Prompt, Feedback, AnswerBox, Choices, Flag, useLetterHint, usePickHint, HintButton, HintLine } from '../ui/kit';
+import { GameFrame, Prompt, Feedback, AnswerBox, Choices, Flag, usePickHint, HintButton, HintLine } from '../ui/kit';
 import { Icon } from '../ui/Icon';
 import { useShapes } from '../data/useAtlas';
 import { theName } from '../data/atlas';
-import { type Item } from '../data/sets';
+import { type Item, items } from '../data/sets';
+import { closeChoices } from './close';
 import { record } from '../store/progress';
 import { useSettings } from '../store/settings';
-import { seeded, choiceList } from '../lib/rand';
+import { seeded } from '../lib/rand';
 import { matches } from '../data/match';
 import { merge, highlight, GOOD, BAD, HI } from '../map/scenes';
 import type { MapHandle } from '../map/MapView';
 import { GameMap, itemBox, poolScene, resolveTap, unionBox, REGION_BOX, Crosshair, useAim, aimPart } from './mapkit';
-import { poolFor, roundItems, useRound, Summary, itemRegion, type GameProps, type GameConfig, type Result, cfgBox, cfgLabel } from './common';
+import { poolFor, roundItems, useRound, Summary, type GameProps, type GameConfig, type Result, cfgBox, cfgLabel } from './common';
 import { packMeta } from '../data/packs';
 import { W } from '../wiki/Wiki';
 import { hintFor } from '../wiki/wiki';
@@ -262,59 +263,31 @@ export function FindIt({ cfg, data, exit, again }: GameProps) {
 /* ------------------------------------------------------------ shared answer step */
 
 
-function distractorsFor(q: Item, pool: Item[], data: Parameters<typeof itemRegion>[0]) {
-  const reg = itemRegion(data, q);
-  const same = pool.filter((p) => p.key !== q.key && itemRegion(data, p) === reg);
-  return same.length >= 6 ? same : pool.filter((p) => p.key !== q.key);
-}
-
+/**
+ * Four choices, with wrong answers picked to be easy to mix up with the right
+ * one. Capitals also draw on big cities in the same country, since "Sydney or
+ * Canberra?" is the real question.
+ */
 function AnswerStep({
   q,
   pool,
-  answerPool,
+  extra = [],
   data,
   onDone,
-  noun,
   label,
 }: {
   q: Item;
   pool: Item[];
-  answerPool: Item[];
-  data: Parameters<typeof itemRegion>[0];
-  onDone: (ok: boolean, hinted: boolean, given: string) => void;
-  noun: string;
+  extra?: Item[];
+  data: Parameters<typeof closeChoices>[3];
+  onDone: (ok: boolean, given: string) => void;
   label: (it: Item) => string;
 }) {
-  const s = useSettings();
-  const hint = useLetterHint(label(q));
-  const [bad, setBad] = useState<string>('');
-  const [state, setState] = useState<'bad' | undefined>();
-  const opts = useMemo(() => choiceList(q, distractorsFor(q, pool, data), 4, Math.random), [q]);
-  if (s.answers === 'choices')
-    return <Choices options={opts} label={(o) => label(o)} onPick={(o) => onDone(o.key === q.key, false, label(o))} columns={1} />;
-  const answerables = answerPool.map((it) => ({ ...it, name: label(it), alt: it.alt }));
-  return (
-    <>
-      {bad && <div className="flash bad">{bad}</div>}
-      <HintLine hint={hint} />
-      <AnswerBox
-        pool={answerables}
-        state={state}
-        hintText={hint.text}
-        placeholder={`Type the ${noun}`}
-        onSubmit={(it, raw) => {
-          if (!it) {
-            setBad(`No ${noun} called “${raw.trim()}”. Try again`);
-            setState('bad');
-            setTimeout(() => setState(undefined), 500);
-            return;
-          }
-          onDone(it.key === q.key || matches(raw, { name: label(q), alt: q.alt }), hint.k > 0, it.name);
-        }}
-        extra={s.hints ? <HintButton hint={hint} /> : undefined}
-      />
-    </>
-  );
+  const opts = useMemo(() => {
+    const from = pool.length >= 8 ? [...pool, ...extra] : [...pool, ...extra, ...items(data, q.set, true)];
+    return closeChoices(q, from, 4, data);
+  }, [q]);
+  return <Choices options={opts} label={(o) => label(o)} onPick={(o) => onDone(o.key === q.key || o.name === q.name, label(o))} columns={2} />;
 }
 
 /* ------------------------------------------------------------ Flag Call */
@@ -322,12 +295,11 @@ function AnswerStep({
 export function FlagCall({ cfg, data, exit, again }: GameProps) {
   const [qs] = useState(() => roundItems(data, { ...cfg, set: 'flags' }, seeded(cfg.seed)));
   const pool = useMemo(() => poolFor(data, { ...cfg, set: 'flags' }), [data, cfg]);
-  const all = useMemo(() => poolFor(data, { set: 'flags', territories: true }), [data]);
   const r = useRound(qs);
   if (r.done) return <Summary title="Flag Call" results={r.results} exit={exit} again={again} />;
   const q = r.q!;
-  const done = (ok: boolean, hinted: boolean, given: string) => {
-    record(q.key, ok, ok ? (hinted ? Rating.Hard : Rating.Good) : Rating.Again);
+  const done = (ok: boolean, given: string) => {
+    record(q.key, ok, ok ? Rating.Good : Rating.Again);
     r.answer({ name: q.name, ok, detail: ok ? undefined : given });
   };
   return (
@@ -343,7 +315,7 @@ export function FlagCall({ cfg, data, exit, again }: GameProps) {
             <button className="btn block" onClick={r.next}>Next <Icon name="next" /></button>
           </>
         ) : (
-          <AnswerStep key={q.key} q={q} pool={pool} answerPool={all} data={data} noun="country" label={(it) => it.name} onDone={done} />
+          <AnswerStep key={q.key} q={q} pool={pool} data={data} label={(it) => it.name} onDone={done} />
         )
       }
     >
@@ -374,13 +346,13 @@ function MiniMap({ it, data }: { it: Item; data: GameProps['data'] }) {
 export function CapitalCall({ cfg, data, exit, again }: GameProps) {
   const [qs] = useState(() => roundItems(data, { ...cfg, set: 'capitals' }, seeded(cfg.seed)));
   const pool = useMemo(() => poolFor(data, { ...cfg, set: 'capitals' }), [data, cfg]);
-  const all = useMemo(() => poolFor(data, { set: 'capitals', territories: true }), [data]);
+  const cities = useMemo(() => items(data, 'cities', true), [data]);
   const r = useRound(qs);
   if (r.done) return <Summary title="Capital Call" results={r.results} exit={exit} again={again} />;
   const q = r.q!;
   const c = q.country!;
-  const done = (ok: boolean, hinted: boolean, given: string) => {
-    record(q.key, ok, ok ? (hinted ? Rating.Hard : Rating.Good) : Rating.Again);
+  const done = (ok: boolean, given: string) => {
+    record(q.key, ok, ok ? Rating.Good : Rating.Again);
     r.answer({ name: `${q.name}, ${c.name}`, ok, detail: ok ? undefined : given });
   };
   const country = data.countries.find((x) => x.id === q.id)!;
@@ -398,7 +370,7 @@ export function CapitalCall({ cfg, data, exit, again }: GameProps) {
             <button className="btn block" onClick={r.next}>Next <Icon name="next" /></button>
           </>
         ) : (
-          <AnswerStep key={q.key} q={q} pool={pool} answerPool={all} data={data} noun="capital" label={(it) => it.name} onDone={done} />
+          <AnswerStep key={q.key} q={q} pool={pool} extra={cities.filter((x) => x.place?.countries?.includes(c.id))} data={data} label={(it) => it.name} onDone={done} />
         )
       }
     >

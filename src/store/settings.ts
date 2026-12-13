@@ -3,13 +3,12 @@ import { useSyncExternalStore } from 'react';
 export interface Settings {
   view: 'globe' | 'flat';
   territories: boolean;
-  answers: 'type' | 'choices';
   hints: boolean;
   /** terrain shows relief and land colours under the shapes */
   mapStyle: 'terrain' | 'plain';
 }
 
-const DEFAULTS: Settings = { view: 'globe', territories: false, answers: 'type', hints: true, mapStyle: 'terrain' };
+const DEFAULTS: Settings = { view: 'globe', territories: false, hints: true, mapStyle: 'terrain' };
 const KEY = 'atlas.settings';
 const store = typeof localStorage === 'undefined' ? null : localStorage;
 let cur: Settings = { ...DEFAULTS, ...(JSON.parse(store?.getItem(KEY) || '{}') as Partial<Settings>) };

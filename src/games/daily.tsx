@@ -1,6 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { GameFrame, Prompt, Feedback, AnswerBox, useLetterHint, HintButton, HintLine } from '../ui/kit';
-import { useSettings } from '../store/settings';
+import { GameFrame, Prompt, Feedback, Modal } from '../ui/kit';
 import { Icon } from '../ui/Icon';
 import { useShapes } from '../data/useAtlas';
 import { loadHiCountries, type AtlasData, type City, type Country, type Geo, type LonLat } from '../data/atlas';
@@ -9,7 +8,7 @@ import { seeded, pick, shuffle } from '../lib/rand';
 import { km, bearing, distShapes, fmtKm, fmtNum } from '../map/geo';
 import { merge, GOOD, HI } from '../map/scenes';
 import type { MapHandle, Pin } from '../map/MapView';
-import { GameMap, Crosshair, useAim, aimCountry } from './mapkit';
+import { GameMap, Crosshair, useAim, aimCountry, AIM_FILL } from './mapkit';
 import { Outline, pinScore } from './mapgames';
 import { byId, Ring, type GameProps } from './common';
 import { loadDaily, saveDaily, prettyDate } from '../store/daily';
@@ -70,14 +69,47 @@ function EndFooter({ cfg, exit, again, children }: { cfg: GameProps['cfg']; exit
 
 const countryPool = (data: AtlasData) => items(data, 'countries', false);
 
+/**
+ * Guess a country by moving the globe so the crosshair sits on it. Countries
+ * already tried are greyed out. Used by Bearing and Clues, whose own screens
+ * are taken up by their clue tables.
+ */
+function CountryPicker({ data, tried, onPick, onClose }: { data: AtlasData; tried: Set<string>; onPick: (c: Country) => void; onClose: () => void }) {
+  const map = useRef<MapHandle>(null);
+  const ok = useMemo(() => new Set(countryPool(data).map((i) => i.country!.id)), [data]);
+  const [aim, onView] = useAim(map, (a) => a.hit);
+  const c = aim ? byId(data).get(aim) : undefined;
+  const scene = useMemo(() => merge({ borders: true, countryFill: (id) => (tried.has(id) ? '#D6D0C2' : undefined) }, aimCountry(aim)), [aim, tried]);
+  const label = !c ? 'Aim at a country' : tried.has(c.id) ? `Already tried ${c.name}` : ok.has(c.id) ? `Guess ${c.name}` : `${c.name} isn't one of the countries`;
+  return (
+    <Modal title="Pick a country" sub="Move the globe so the crosshair sits on your guess" onClose={onClose} className="pickmodal">
+      <div className="pickmap">
+        <GameMap
+          ref={map}
+          scene={scene}
+          onView={onView}
+          overlay={<Crosshair />}
+          onTap={(p) => {
+            const m = map.current;
+            if (m) m.flyTo(p, m.view().zoom, 300);
+          }}
+          label="Globe. Move it so the crosshair sits on your guess"
+        />
+      </div>
+      <button className="btn block" disabled={!c || tried.has(c.id) || !ok.has(c.id)} onClick={() => { onPick(c!); onClose(); }}>
+        {label}
+      </button>
+    </Modal>
+  );
+}
+
 /* ------------------------------------------------------------ Bearing */
 
 interface Guess { id: string }
 
 export function Bearing({ cfg, data, exit, again }: GameProps) {
   const target = useMemo(() => mystery(data, 'bearing', cfg), [data, cfg]);
-  const sets = useSettings();
-  const hint = useLetterHint(target.name);
+  const [picking, setPicking] = useState(false);
   const ids = byId(data);
   const { st, save, loaded } = useDaily<{ guesses: Guess[] }>('bearing', cfg, { guesses: [] });
   const [hi, setHi] = useState<Map<string, Geo> | null>(null);
@@ -112,13 +144,13 @@ export function Bearing({ cfg, data, exit, again }: GameProps) {
       footer={
         done ? (
           <EndFooter cfg={cfg} exit={exit} again={again}>
-            <Feedback tone={won ? 'good' : 'bad'}>{won ? <>Found <b><W hint="country">{target.name}</W></b> in {rows.length}{hint.used ? ', with a hint' : ''}</> : <>It was <b><W hint="country">{target.name}</W></b></>}</Feedback>
+            <Feedback tone={won ? 'good' : 'bad'}>{won ? <>Found <b><W hint="country">{target.name}</W></b> in {rows.length}</> : <>It was <b><W hint="country">{target.name}</W></b></>}</Feedback>
           </EndFooter>
         ) : loaded ? (
           <>
             {bad && <div className="flash bad">{bad}</div>}
-            <HintLine hint={hint} />
-            <AnswerBox pool={countryPool(data)} hintText={hint.text} extra={sets.hints ? <HintButton hint={hint} /> : undefined} placeholder={`Guess ${st.guesses.length + 1} of ${max}`} onSubmit={(it, raw) => (it ? guess(it.country!) : setBad(`No country called “${raw.trim()}”`))} />
+            <button className="btn block" onClick={() => setPicking(true)}><Icon name="target" /> Pick guess {st.guesses.length + 1} of {max}</button>
+            {picking && <CountryPicker data={data} tried={new Set(st.guesses.map((g) => g.id))} onPick={guess} onClose={() => setPicking(false)} />}
           </>
         ) : null
       }
@@ -157,13 +189,13 @@ export function warmth(d: number) {
 
 export function Warmer({ cfg, data, exit, again }: GameProps) {
   const target = useMemo(() => mystery(data, 'warmer', cfg), [data, cfg]);
-  const sets = useSettings();
-  const hint = useLetterHint(target.name);
   const ids = byId(data);
   const shapes = useShapes();
   const { st, save, loaded } = useDaily<{ guesses: Guess[] }>('warmer', cfg, { guesses: [] });
   const [bad, setBad] = useState('');
   const map = useRef<MapHandle>(null);
+  const ok = useMemo(() => new Set(countryPool(data).map((i) => i.country!.id)), [data]);
+  const [aimId, onView] = useAim(map, (a) => a.hit);
   const won = st.guesses.some((g) => g.id === target.id);
   const dist = useMemo(() => {
     const m = new Map<string, number>();
@@ -180,11 +212,11 @@ export function Warmer({ cfg, data, exit, again }: GameProps) {
         borders: true,
         countryFill: (id) => {
           const d = dist.get(id);
-          return d === undefined ? undefined : d < 0 ? GOOD : warmth(d);
+          return d === undefined ? (id === aimId && !won ? AIM_FILL : undefined) : d < 0 ? GOOD : warmth(d);
         },
         markers: data.countries.filter((c) => c.size < 75 && dist.has(c.id)).map((c) => ({ id: c.id, at: c.at, fill: dist.get(c.id)! < 0 ? GOOD : warmth(dist.get(c.id)!) })),
       }),
-    [dist],
+    [dist, aimId, won],
   );
   const lastG = st.guesses[st.guesses.length - 1];
   const awayText = (d: number) => (d <= 0 ? 'touching it' : fmtKm(d) + ' away');
@@ -200,6 +232,8 @@ export function Warmer({ cfg, data, exit, again }: GameProps) {
   };
   const sorted = [...st.guesses].filter((g) => g.id !== target.id).sort((a, b) => (dist.get(a.id) ?? 0) - (dist.get(b.id) ?? 0));
   const closest = sorted[0];
+  const aimed = aimId ? ids.get(aimId) : undefined;
+  const tried = !!aimed && st.guesses.some((g) => g.id === aimed.id);
   return (
     <GameFrame
       title="Warmer"
@@ -209,19 +243,30 @@ export function Warmer({ cfg, data, exit, again }: GameProps) {
       footer={
         won ? (
           <EndFooter cfg={cfg} exit={exit} again={again}>
-            <Feedback tone="good">Found <b><W hint="country">{target.name}</W></b> in {st.guesses.length} guesses{hint.used ? ', with a hint' : ''}</Feedback>
+            <Feedback tone="good">Found <b><W hint="country">{target.name}</W></b> in {st.guesses.length} guesses</Feedback>
           </EndFooter>
         ) : loaded ? (
           <>
             {bad ? <div className="flash bad">{bad}</div> : closest ? <div className="flash"><span>{lastG && lastG.id !== closest.id && <><b>{ids.get(lastG.id)!.name}</b> is {awayText(dist.get(lastG.id)!)}. </>}Warmest so far: <b>{ids.get(closest.id)!.name}</b>, {awayText(dist.get(closest.id)!)}</span></div> : null}
-            <HintLine hint={hint} />
-            <AnswerBox pool={countryPool(data)} hintText={hint.text} extra={sets.hints ? <HintButton hint={hint} /> : undefined} placeholder="Guess a country" onSubmit={(it, raw) => (it ? guess(it.country!) : setBad(`No country called “${raw.trim()}”`))} />
+            <button className="btn block" disabled={!aimed || tried || !ok.has(aimed.id)} onClick={() => aimed && guess(aimed)}>
+              {!aimed ? 'Aim at a country' : tried ? `Already tried ${aimed.name}` : ok.has(aimed.id) ? <><Icon name="target" /> Guess {aimed.name}</> : `${aimed.name} isn't one of the countries`}
+            </button>
           </>
         ) : null
       }
     >
       <Prompt small q="Find the mystery country" hint={`Guesses glow warmer the closer they are · ${st.guesses.length} so far`} />
-      <GameMap ref={map} scene={scene} label="Globe coloured by how close each guess is" />
+      <GameMap
+        ref={map}
+        scene={scene}
+        onView={onView}
+        overlay={won ? undefined : <Crosshair />}
+        onTap={(p) => {
+          const m = map.current;
+          if (!won && m) m.flyTo(p, m.view().zoom, 300);
+        }}
+        label="Globe coloured by how close each guess is. Move it so the crosshair sits on your guess"
+      />
       <div className="warmscale" aria-hidden="true">
         <span>Far</span>
         {[7000, 4000, 2000, 900, 200, 0].map((d) => (
@@ -242,8 +287,7 @@ function cmp(a: number, b: number) {
 
 export function Clues({ cfg, data, exit, again }: GameProps) {
   const target = useMemo(() => mystery(data, 'clues', cfg), [data, cfg]);
-  const sets = useSettings();
-  const hint = useLetterHint(target.name);
+  const [picking, setPicking] = useState(false);
   const ids = byId(data);
   const { st, save, loaded } = useDaily<{ guesses: Guess[] }>('clues', cfg, { guesses: [] });
   const [bad, setBad] = useState('');
@@ -278,13 +322,13 @@ export function Clues({ cfg, data, exit, again }: GameProps) {
       footer={
         done ? (
           <EndFooter cfg={cfg} exit={exit} again={again}>
-            <Feedback tone={won ? 'good' : 'bad'}>{won ? <>Found <b><W hint="country">{target.name}</W></b> in {rows.length}{hint.used ? ', with a hint' : ''}</> : <>It was <b><W hint="country">{target.name}</W></b></>}</Feedback>
+            <Feedback tone={won ? 'good' : 'bad'}>{won ? <>Found <b><W hint="country">{target.name}</W></b> in {rows.length}</> : <>It was <b><W hint="country">{target.name}</W></b></>}</Feedback>
           </EndFooter>
         ) : loaded ? (
           <>
             {bad && <div className="flash bad">{bad}</div>}
-            <HintLine hint={hint} />
-            <AnswerBox pool={countryPool(data)} hintText={hint.text} extra={sets.hints ? <HintButton hint={hint} /> : undefined} placeholder={`Guess ${st.guesses.length + 1} of ${max}`} onSubmit={(it, raw) => (it ? guess(it.country!) : setBad(`No country called “${raw.trim()}”`))} />
+            <button className="btn block" onClick={() => setPicking(true)}><Icon name="target" /> Pick guess {st.guesses.length + 1} of {max}</button>
+            {picking && <CountryPicker data={data} tried={new Set(st.guesses.map((g) => g.id))} onPick={guess} onClose={() => setPicking(false)} />}
           </>
         ) : null
       }

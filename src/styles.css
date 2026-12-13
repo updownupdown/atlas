@@ -535,3 +535,7 @@ html.kb .topo, html.kb .sizebox { display: none; }
 .packmap > * { height: 100%; }
 .packsum { display: flex; align-items: center; gap: 14px; padding: 8px 20px 4px; font-size: 16px; color: var(--ink-2); }
 .packsum b { color: var(--ink); }
+
+/* Country picker for Bearing and Clues: a tall globe with the guess button under it */
+.pickmodal .modalbody { gap: 12px; padding-bottom: 16px; }
+.pickmap { position: relative; display: flex; height: min(58vh, 460px); border-radius: 14px; overflow: hidden; border: 1px solid var(--line-soft); }

@@ -1,15 +1,14 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Rating } from 'ts-fsrs';
-import { GameFrame, Prompt, Feedback, AnswerBox, Choices, useLetterHint, HintButton, HintLine } from '../ui/kit';
+import { GameFrame, Prompt, Feedback, Choices } from '../ui/kit';
 import { Icon } from '../ui/Icon';
-import { setDef, type Item } from '../data/sets';
+import { type Item } from '../data/sets';
 import { record } from '../store/progress';
-import { useSettings } from '../store/settings';
-import { seeded, choiceList } from '../lib/rand';
+import { seeded } from '../lib/rand';
 import { merge, highlight, GOOD, BAD } from '../map/scenes';
 import type { MapHandle } from '../map/MapView';
 import { GameMap, itemBox, Crosshair } from './mapkit';
-import { neighboursOf } from './mapgames';
+import { closeChoices } from './close';
 import { poolFor, roundItems, useRound, Summary, type GameProps } from './common';
 import { W } from '../wiki/Wiki';
 import { hintFor } from '../wiki/wiki';
@@ -34,19 +33,17 @@ export function boxAround(at: [number, number], w: number): [number, number, num
 }
 
 export function ZoomOut({ cfg, data, exit, again }: GameProps) {
-  const s = useSettings();
   const pool = useMemo(() => poolFor(data, cfg), [data, cfg]);
   const [qs] = useState(() => roundItems(data, cfg, seeded(cfg.seed)));
   const r = useRound(qs);
   const [view, setView] = useState(0);
   const [tried, setTried] = useState<string[]>([]);
-  const [bad, setBad] = useState('');
   const [total, setTotal] = useState(0);
   const map = useRef<MapHandle>(null);
   const q = r.q;
-  const hint = useLetterHint(q?.name);
   const views = useMemo(() => (q ? zoomViews(q) : []), [q]);
-  const opts = useMemo(() => (q ? choiceList(q, neighboursOf(q, pool, 8, Math.random), 4, Math.random) : []), [q, pool]);
+  // six choices, since each wrong guess takes one away as the view widens
+  const opts = useMemo(() => (q ? closeChoices(q, pool, 6, data) : []), [q, pool]);
   // rivers and lakes drawn faintly, so the plain map has something to read too
   const water = useMemo(
     () => ({
@@ -78,14 +75,12 @@ export function ZoomOut({ cfg, data, exit, again }: GameProps) {
   const it = q!;
   const noun = it.set === 'capitals' ? 'capital' : it.set === 'cities' ? 'city' : it.kind.toLowerCase();
   const finish = (ok: boolean) => {
-    const pts = ok ? Math.round(ZOOM_POINTS[view] * (hint.used ? 0.5 : 1)) : 0;
+    const pts = ok ? ZOOM_POINTS[view] : 0;
     setTotal((t) => t + pts);
-    record(it.key, ok, ok ? (view > 1 || hint.used ? Rating.Hard : Rating.Good) : Rating.Again);
+    record(it.key, ok, ok ? (view > 1 ? Rating.Hard : Rating.Good) : Rating.Again);
     r.answer({ name: it.name, ok, detail: ok ? `view ${view + 1}` : undefined, score: pts });
   };
-  const guess = (x: Item | null, raw: string) => {
-    if (!x) return setBad(`Nothing called “${raw.trim()}” in ${setDef(cfg.set).label.toLowerCase()}. Try again`);
-    setBad('');
+  const guess = (x: Item) => {
     if (x.key === it.key) return finish(true);
     setTried((t) => [...t, x.name]);
     if (view >= 4) return finish(false);
@@ -94,7 +89,6 @@ export function ZoomOut({ cfg, data, exit, again }: GameProps) {
   const next = () => {
     setView(0);
     setTried([]);
-    setBad('');
     r.next();
   };
   const across = views[view];
@@ -119,14 +113,8 @@ export function ZoomOut({ cfg, data, exit, again }: GameProps) {
             </Feedback>
             <button className="btn block" onClick={next}>Next <Icon name="next" /></button>
           </>
-        ) : s.answers === 'choices' ? (
-          <Choices key={`${it.key}-${view}`} options={opts.filter((o) => !tried.includes(o.name))} label={(o) => o.name} onPick={(o) => guess(o, o.name)} columns={2} />
         ) : (
-          <>
-            {bad && <div className="flash bad">{bad}</div>}
-            <HintLine hint={hint} />
-            <AnswerBox key={it.key} pool={pool} hintText={hint.text} placeholder={`Name the ${noun}`} onSubmit={guess} extra={s.hints ? <HintButton hint={hint} /> : undefined} />
-          </>
+          <Choices key={`${it.key}-${view}`} options={opts.filter((o) => !tried.includes(o.name))} label={(o) => o.name} onPick={guess} columns={2} />
         )
       }
     >

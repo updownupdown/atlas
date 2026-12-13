@@ -104,20 +104,14 @@ function Settings({ onClose }: { onClose: () => void }) {
       </div>
 
       <div className="section">
-        <h2>Answers</h2>
+        <h2>Hints</h2>
         <div className="list">
           <div className="li">
-            <span className="grow">Answer by</span>
-            <div style={{ width: 190 }}>
-              <Seg value={s.answers} onChange={(v) => setSettings({ answers: v })} options={[{ v: 'type', label: 'Typing' }, { v: 'choices', label: 'Choices' }]} label="Answer by" />
-            </div>
-          </div>
-          <div className="li">
             <div className="grow">
-              <div>Letter hints</div>
-              <div className="sub">A hint button that shows the next letter</div>
+              <div>Hints</div>
+              <div className="sub">A hint button in Find It, Name Them All and Neighbour Ring</div>
             </div>
-            <Switch on={s.hints} onChange={(v) => setSettings({ hints: v })} label="Letter hints" />
+            <Switch on={s.hints} onChange={(v) => setSettings({ hints: v })} label="Hints" />
           </div>
         </div>
       </div>

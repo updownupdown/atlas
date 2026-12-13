@@ -1,12 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { geoContains } from 'd3-geo';
 import { useSettings } from '../store/settings';
-import { GameFrame, Prompt, Feedback, AnswerBox, usePickHint, HintButton, HintLine } from '../ui/kit';
+import { GameFrame, Prompt, Feedback, usePickHint, HintButton, HintLine } from '../ui/kit';
 import { Icon } from '../ui/Icon';
 import { DragList } from '../ui/DragList';
 import { useShapes } from '../data/useAtlas';
 import type { AtlasData, City, Country, LonLat, Place, Shapes } from '../data/atlas';
-import { items } from '../data/sets';
 import { seeded, shuffle, sample, pick, type Rand } from '../lib/rand';
 import { km, arc, fmtKm, fmtNum } from '../map/geo';
 import { merge, GOOD, BAD, HI, alpha } from '../map/scenes';
@@ -468,12 +467,13 @@ export function NeighbourRing({ cfg, data, exit, again }: GameProps) {
   });
   const r = useRound(qs);
   const ids = byId(data);
-  const all = useMemo(() => items(data, 'countries', true), [data]);
+  const map = useRef<MapHandle>(null);
   const [found, setFound] = useState<Set<string>>(new Set());
   const [misses, setMisses] = useState<string[]>([]);
-  const [state, setState] = useState<'good' | 'bad' | undefined>();
+  const [note, setNote] = useState('');
   const [gaveUp, setGaveUp] = useState(false);
   const q = r.q;
+  const [aimId, onView] = useAim(map, (a) => a.hit, !r.result);
   const s = useSettings();
   const missing = useMemo(() => (q ? q.neighbours.filter((n) => !found.has(n)).map((n) => ({ key: n, name: ids.get(n)?.name ?? n })) : []), [q, found]);
   // A hint first marks one missing neighbour on the map, then spells it out
@@ -485,33 +485,36 @@ export function NeighbourRing({ cfg, data, exit, again }: GameProps) {
     const miss = new Set(misses);
     return merge({
       borders: true,
-      countryFill: (id) => (id === q.id ? HI : found.has(id) ? GOOD : miss.has(id) ? '#E7B4AC' : (gaveUp && ns.has(id)) || id === hintId ? '#F2C46D' : undefined),
+      countryFill: (id) => (id === q.id ? HI : found.has(id) ? GOOD : miss.has(id) ? '#E7B4AC' : (gaveUp && ns.has(id)) || id === hintId ? '#F2C46D' : id === aimId && !r.result ? AIM_FILL : undefined),
       markers: data.countries.filter((c) => c.size < 75 && c.main).map((c) => ({ id: c.id, at: c.at, fill: c.id === q.id ? HI : found.has(c.id) ? GOOD : '#FBFAF6' })),
       labels: [...found].map((id) => ({ at: ids.get(id)!.at, text: ids.get(id)!.name, size: 14 })),
     });
-  }, [q, found, misses, gaveUp, hintId]);
+  }, [q, found, misses, gaveUp, hintId, aimId, r.result]);
   if (r.done) return <Summary title="Neighbour Ring" results={r.results} exit={exit} again={again} />;
   const cur = q!;
   const guess = (id: string | undefined) => {
     if (!id || r.result || id === cur.id || found.has(id)) return;
+    const name = ids.get(id)?.name ?? 'That';
     if (cur.neighbours.includes(id)) {
       const nf = new Set(found).add(id);
       setFound(nf);
-      setState('good');
+      setNote(`Yes, ${name} shares a border`);
       if (nf.size === cur.neighbours.length) r.answer({ name: cur.name, ok: misses.length <= 1, detail: misses.length ? `${misses.length} wrong` : undefined });
     } else {
       if (!misses.includes(id)) setMisses([...misses, id]);
-      setState('bad');
+      setNote(`${name} doesn't share a border with ${cur.name}`);
     }
-    setTimeout(() => setState(undefined), 500);
   };
   const box = unionBox([cur, ...cur.neighbours.map((n) => ids.get(n)!).filter(Boolean)]);
   const next = () => {
     setFound(new Set());
     setMisses([]);
     setGaveUp(false);
+    setNote('');
     r.next();
   };
+  const aimed = aimId ? ids.get(aimId) : undefined;
+  const canPick = !!aimed && aimId !== cur.id && !found.has(aimId!) && !misses.includes(aimId!);
   return (
     <GameFrame
       title="Neighbour Ring"
@@ -529,22 +532,31 @@ export function NeighbourRing({ cfg, data, exit, again }: GameProps) {
           </>
         ) : (
           <>
-          <HintLine hint={hint} />
-          <AnswerBox
-            key={cur.id}
-            pool={all}
-            state={state}
-            hintText={hint.text}
-            placeholder="Name a neighbour, or tap it"
-            onSubmit={(it) => guess(it?.id)}
-            extra={<>{s.hints && <HintButton hint={hint} />}<button className="btn ghost" style={{ padding: '0 14px' }} onClick={() => { setGaveUp(true); r.answer({ name: cur.name, ok: false, detail: `${found.size} of ${cur.neighbours.length}` }); }}>Give up</button></>}
-          />
+            <div className="flash">{note || 'Put the crosshair on a neighbouring country'}</div>
+            <HintLine hint={hint} />
+            <div className="row">
+              {s.hints && <HintButton hint={hint} />}
+              <button className="btn ghost" onClick={() => { setGaveUp(true); r.answer({ name: cur.name, ok: false, detail: `${found.size} of ${cur.neighbours.length}` }); }}>Give up</button>
+              <button className="btn" disabled={!canPick} onClick={() => guess(aimId)}>Pick</button>
+            </div>
           </>
         )
       }
     >
       <Prompt q={<>Neighbours of {cur.name}</>} hint={`${cur.neighbours.length} countries share a land border${misses.length ? ` · not: ${misses.map((m) => ids.get(m)?.name).join(', ')}` : ''}`} />
-      <GameMap key={cur.id} scene={scene} onTap={(_p, hit) => guess(hit)} box={box} label={`Map around ${cur.name}`} />
+      <GameMap
+        ref={map}
+        key={cur.id}
+        scene={scene}
+        onView={onView}
+        overlay={r.result ? undefined : <Crosshair />}
+        onTap={(p) => {
+          const m = map.current;
+          if (!r.result && m) m.flyTo(p, m.view().zoom, 300);
+        }}
+        box={box}
+        label={`Map around ${cur.name}. Move it so the crosshair sits on a neighbour`}
+      />
     </GameFrame>
   );
 }
