@@ -15,7 +15,7 @@ describe('close-up terrain tiles', () => {
     const a = areaFor([14.8, 46.1], grid([14.8, 46.1], 2.5), 0.6)!;
     expect(a).not.toBeNull();
     expect(a.z).toBeGreaterThanOrEqual(6);
-    expect(a.nx * a.ny).toBeLessThanOrEqual(24);
+    expect(a.nx * a.ny).toBeLessThanOrEqual(30);
   });
   it('keeps an area across the 180° line whole', () => {
     const a = areaFor([179.5, -17], [[178.8, -16], [-179.6, -18], [179.5, -17]], 0.8)!;

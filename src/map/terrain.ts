@@ -100,8 +100,9 @@ void main(){
     float fw = max(fwidth(tc.x), fwidth(tc.y));
     float edge = min(min(tc.x, dSize.x - tc.x), min(tc.y, dSize.y - tc.y));
     float wb = smoothstep(10.0/255.0, 24.0/255.0, c.b - c.r);
-    // only on land, only where the detail is finer than the screen can show from the world picture
-    float f = (1.0 - smoothstep(1.5, 3.0, fw)) * (1.0 - wb) * clamp((edge - 2.0) / 48.0, 0.0, 1.0);
+    // only where the detail is finer than the world picture can show; the area
+    // is fetched with a margin, so the soft edge sits off screen
+    float f = (1.0 - smoothstep(1.5, 3.0, fw)) * clamp((edge - 2.0) / 10.0, 0.0, 1.0);
     if (f > 0.0) {
       vec2 px = 1.0 / dSize;
       vec2 uv = tc * px;
@@ -111,12 +112,20 @@ void main(){
         float gx = (elevAt(uv + vec2(px.x, 0.0), e0.r) - elevAt(uv - vec2(px.x, 0.0), e0.r)) / (2.0 * m) * dEx;
         float gy = (elevAt(uv + vec2(0.0, px.y), e0.r) - elevAt(uv - vec2(0.0, px.y), e0.r)) / (2.0 * m) * dEx;
         float kd = shadeK(gx, gy);
+        // Land colour comes from the sharp elevation itself. The world picture
+        // only lends a gentle tint (greener forests, paler deserts), so its
+        // soft shading never shows through the sharp relief.
         vec2 q = px * dCs;
         float cx = (textureLod(dtex, uv + vec2(q.x, 0.0), 0.0).g - textureLod(dtex, uv - vec2(q.x, 0.0), 0.0).g) / (2.0 * dCs * m) * 12.0;
         float cy = (textureLod(dtex, uv + vec2(0.0, q.y), 0.0).g - textureLod(dtex, uv - vec2(0.0, q.y), 0.0).g) / (2.0 * dCs * m) * 12.0;
         float kc = shadeK(cx, cy);
-        vec3 nc = c.rgb * clamp(ramp(max(e0.r, 0.0)) / ramp(max(e0.g, 0.0)), 0.85, 1.2) * clamp(kd / kc, 0.6, 1.6);
-        col = mix(c.rgb, clamp(nc, 0.0, 1.0), f);
+        vec3 tint = mix(vec3(1.0), clamp(c.rgb / max(ramp(max(e0.g, 0.0)) * kc, vec3(0.05)), vec3(0.9), vec3(1.1)), 1.0 - wb);
+        vec3 land = clamp(ramp(max(e0.r, 0.0)) * kd * tint, 0.0, 1.0);
+        // Sea where the sharp elevation says so, with a clean edge; the world
+        // picture's own soft coast is not used
+        vec3 seaC = wb > 0.5 ? c.rgb : vec3(0.80, 0.89, 0.94);
+        float onLand = smoothstep(-0.5, 0.5, e0.r);
+        col = mix(c.rgb, mix(seaC, land, onLand), f);
       }
     }
   }

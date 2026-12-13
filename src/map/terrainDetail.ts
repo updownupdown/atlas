@@ -6,7 +6,7 @@
 
 export const TILE_URL = 'https://s3.amazonaws.com/elevation-tiles-prod/terrarium/';
 const MISSING = -30000;
-const MAX_TILES = 24;
+const MAX_TILES = 30;
 const MIN_Z = 5;
 const MAX_Z = 11;
 
@@ -16,6 +16,8 @@ export interface DetailArea {
   y0: number;
   nx: number;
   ny: number;
+  /** the tiles the screen itself needs, inside the margin */
+  need?: { x0: number; y0: number; nx: number; ny: number };
 }
 
 /** Elevation for one area, two values a texel: the detail, and a blurred copy at the world picture's scale. */
@@ -80,6 +82,10 @@ export function areaFor(center: [number, number], pts: [number, number][], pxPer
     const x0 = Math.floor(((lo0 + 180) / 360) * n), x1 = Math.floor(((lo1 + 180) / 360) * n);
     const y0 = Math.max(0, Math.floor(tileY(la1, n))), y1 = Math.min(n - 1, Math.floor(tileY(la0, n)));
     const nx = x1 - x0 + 1, ny = y1 - y0 + 1;
+    // a tile of margin all round, so a pan stays inside the sharp area
+    const py0 = Math.max(0, y0 - 1), py1 = Math.min(n - 1, y1 + 1);
+    const pnx = Math.min(n, nx + 2), pny = py1 - py0 + 1;
+    if (pnx * pny <= MAX_TILES && pnx <= 12 && pny <= 12) return { z, x0: nx + 2 <= n ? x0 - 1 : x0, y0: py0, nx: pnx, ny: pny, need: { x0, y0, nx, ny } };
     if (nx * ny <= MAX_TILES && nx <= 12 && ny <= 12 && nx <= n) return { z, x0, y0, nx, ny };
   }
   return null;
@@ -167,6 +173,12 @@ function build(a: DetailArea): DetailData {
 }
 
 let timer = 0;
+/** Whether area a holds every tile of area b (same zoom; x wraps round the world). */
+function covers(a: DetailArea, b: DetailArea) {
+  const n = 1 << a.z;
+  const dx = (((b.x0 - a.x0) % n) + n) % n;
+  return b.y0 >= a.y0 && b.y0 + b.ny <= a.y0 + a.ny && dx + b.nx <= a.nx;
+}
 /** Asks for detail for this area. The shader gets it once every tile has come back. */
 export function wantDetail(a: DetailArea | null) {
   if (!a) {
@@ -175,6 +187,13 @@ export function wantDetail(a: DetailArea | null) {
   }
   if (same(a, want) || same(a, have)) {
     want = a;
+    return;
+  }
+  // The sharp area already on screen still covers this view at the same
+  // detail: keep it, so small pans don't fetch and swap the picture
+  if (have && have.z === a.z && covers(have, { z: a.z, ...(a.need ?? a) })) {
+    want = have;
+    clearTimeout(timer);
     return;
   }
   want = a;

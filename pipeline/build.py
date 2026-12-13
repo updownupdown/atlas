@@ -473,7 +473,18 @@ for fname, depth in (('ne_10m_bathymetry_K_200.geojson', 200), ('ne_10m_bathymet
     g = unary_union([shape(f['geometry']).buffer(0) for f in load(fname)])
     bathy.append(feat('d%d' % depth, g, {'depth': depth}))
 
-mapshaper([(k, v) for k, v in pfeats.items()], 'physical.json', '10%')
+# Lakes are simplified on their own, by distance, so a mid-sized lake like Lac
+# Saint-Jean keeps its shape instead of losing it to the big oceans' share
+mapshaper([(k, v) for k, v in pfeats.items() if k != 'lakes'], 'physical-rest.json', '11%')
+lk_in = os.path.join(TMP, 'lakes.json')
+json.dump({'type': 'FeatureCollection', 'features': pfeats['lakes']}, open(lk_in, 'w'))
+lk_out = os.path.join(TMP, 'lakes.topo.json')
+subprocess.run([MAPSHAPER, '-i', lk_in, '-simplify', 'weighted', 'interval=0.008', 'keep-shapes', 'planar',
+                '-o', 'format=topojson', 'quantization=100000', lk_out], check=True, capture_output=True)
+subprocess.run([MAPSHAPER, '-i', 'combine-files', os.path.join(OUT, 'physical-rest.json'), lk_out,
+                '-o', 'format=topojson', 'quantization=100000', os.path.join(OUT, 'physical.json')], check=True, capture_output=True)
+os.remove(os.path.join(OUT, 'physical-rest.json'))
+print('wrote physical.json', os.path.getsize(os.path.join(OUT, 'physical.json')) // 1024, 'KB')
 mapshaper([('depth', bathy)], 'depth.json', '1.2%', 1e4)
 
 for k, v in layers.items():
@@ -504,16 +515,17 @@ print(n, 'flags')
 print('== detail')
 adm = [{'type': 'Feature', 'properties': {'a3': f['properties']['adm0_a3']}, 'geometry': f['geometry']}
        for f in load('ne_10m_admin_1_states_provinces.geojson') if f['geometry']]
+# the same 10m lakes as the game uses, so close up the outline matches the quiz shape
 small_lakes = [{'type': 'Feature', 'properties': {}, 'geometry': f['geometry']}
-               for f in load('ne_50m_lakes.geojson') if f['properties']['featurecla'] != 'Playa']
+               for f in load('ne_10m_lakes.geojson') if f['properties']['featurecla'] not in ('Playa',)]
 ap, lp, lo, ao = (os.path.join(TMP, n) for n in ('adm1.json', 'lakes50.json', 'lakes-s.geojson', 'adm1-lines.geojson'))
 json.dump({'type': 'FeatureCollection', 'features': adm}, open(ap, 'w'))
 json.dump({'type': 'FeatureCollection', 'features': small_lakes}, open(lp, 'w'))
 subprocess.run([MAPSHAPER, '-i', ap, '-simplify', '2.5%', 'weighted', 'keep-shapes', 'planar',
                 '-innerlines', "where=A.a3 == B.a3", '-rename-layers', 'adm1',
                 '-o', ao, 'format=geojson', 'precision=0.001'], check=True, capture_output=True)
-subprocess.run([MAPSHAPER, '-i', lp, '-simplify', '40%', 'weighted', 'keep-shapes', 'planar',
-                '-filter-slivers', 'min-area=20km2', '-rename-layers', 'lakes',
+subprocess.run([MAPSHAPER, '-i', lp, '-filter', 'this.area > 80000000', '-simplify', 'weighted', 'interval=0.014', 'keep-shapes', 'planar',
+                '-filter-slivers', 'min-area=40km2', '-rename-layers', 'lakes',
                 '-o', lo, 'format=geojson', 'precision=0.001'], check=True, capture_output=True)
 subprocess.run([MAPSHAPER, '-i', 'combine-files', ao, lo, '-o', os.path.join(OUT, 'detail.json'),
                 'format=topojson', 'quantization=1e5'], check=True, capture_output=True)

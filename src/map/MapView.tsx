@@ -375,8 +375,23 @@ export const MapView = forwardRef<MapHandle, Props>(function MapView(
         ctx.strokeStyle = 'rgba(120,140,150,0.35)';
         ctx.lineWidth = 0.6;
       }
-      // with terrain, the coast is already in the picture
-      if (!terr || sc.borders !== false) for (const o of outlines) ctx.stroke(o);
+      if (terr) {
+        if (sc.borders !== false) for (const o of outlines) ctx.stroke(o);
+        // A crisp coastline over the terrain picture's soft one. Every outline
+        // is stroked wide but clipped to the sea, so only the coast shows,
+        // never the borders between countries.
+        if (kind !== 'azimuthal') {
+          const sea = new Path2D();
+          sea.rect(-10, -10, s.w + 20, s.h + 20);
+          for (const [, p] of groups) sea.addPath(p);
+          ctx.save();
+          ctx.clip(sea, 'evenodd');
+          ctx.strokeStyle = 'rgba(52,104,140,0.75)';
+          ctx.lineWidth = s.zoom > 3 ? 2.2 : 1.6;
+          for (const o of outlines) ctx.stroke(o);
+          ctx.restore();
+        }
+      } else for (const o of outlines) ctx.stroke(o);
 
       // Close up: lakes with a crisp edge, and province and state lines.
       if (s.zoom >= 1.4 && kind !== 'azimuthal') {
@@ -406,10 +421,10 @@ export const MapView = forwardRef<MapHandle, Props>(function MapView(
             ctx.setLineDash([]);
           }
           const [lf] = shapePath(det.lakes);
-          ctx.fillStyle = terr ? '#C8E2EE' : C.sea;
+          ctx.fillStyle = terr ? '#C4DFEC' : C.sea;
           ctx.fill(lf);
-          ctx.strokeStyle = terr ? 'rgba(70,120,155,0.55)' : C.coast;
-          ctx.lineWidth = 0.7;
+          ctx.strokeStyle = terr ? 'rgba(52,104,140,0.75)' : C.coast;
+          ctx.lineWidth = terr ? 1 : 0.7;
           ctx.stroke(lf);
         }
       }
