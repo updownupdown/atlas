@@ -154,7 +154,7 @@ export function FurtherNorth({ cfg, data, exit, again }: GameProps) {
           <button key={c.id} className={cls} disabled={!!r.result} onClick={() => choose(c)}>
             <span className="grow">
               <b style={{ fontWeight: 600 }}>{c.name}</b>
-              <span className="sub" style={{ display: 'block' }}>{byId(data).get(c.country)?.name}</span>
+              {byId(data).get(c.country)?.name !== c.name && <span className="sub" style={{ display: 'block' }}>{byId(data).get(c.country)?.name}</span>}
             </span>
             {r.result && <span className="num sub">{fmt(c)}</span>}
           </button>

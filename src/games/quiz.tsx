@@ -326,7 +326,7 @@ function MiniMap({ it, data }: { it: Item; data: GameProps['data'] }) {
   void data;
   return (
     <div className="minimap">
-      <GameMap key={it.key} scene={scene} projection="globe" center={it.at} zoom={it.size > 900 ? 1.1 : it.size > 300 ? 2 : it.size > 120 ? 3.5 : 5} controls={false} label={`${it.name} on the globe`} />
+      <GameMap key={it.key} scene={scene} projection="globe" center={it.at} zoom={it.size > 900 ? 1.1 : it.size > 300 ? 2 : it.size > 120 ? 3.5 : it.size > 25 ? 5 : 9} controls={false} label={`${it.name} on the globe`} />
     </div>
   );
 }
