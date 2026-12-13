@@ -517,3 +517,16 @@ html.kb .topo, html.kb .sizebox { display: none; }
 .featurecard .title { font-size: 20px; }
 .featurecard .facts { margin-top: 12px; gap: 10px; }
 .featurecard .facts .stat b { font-size: 18px; }
+
+/* packs */
+.packgrid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.packcard { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; padding: 14px; min-height: 118px; background: var(--surface); border: 1px solid var(--line-soft); border-radius: 16px; box-shadow: var(--shadow-1); text-align: left; color: var(--ink); }
+.packcard:active { background: var(--surface-2); }
+.packcard b { font-size: 17px; font-weight: 600; }
+.packcard .d { font-size: 15px; color: var(--ink-3); line-height: 1.3; flex: 1; }
+.packcard .n { font-size: 14px; color: var(--sea); font-weight: 600; }
+.packtitle { margin: 0; }
+.packmap { position: relative; height: 34vh; min-height: 220px; margin: 0 -20px 4px; }
+.packmap > * { height: 100%; }
+.packsum { display: flex; align-items: center; gap: 14px; padding: 8px 2px 4px; font-size: 16px; color: var(--ink-2); }
+.packsum b { color: var(--ink); }

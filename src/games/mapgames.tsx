@@ -14,7 +14,7 @@ import { km, nearest, fmtKm } from '../map/geo';
 import { merge, highlight, GOOD, BAD, HI, alpha } from '../map/scenes';
 import type { MapHandle } from '../map/MapView';
 import { GameMap, itemBox, pointGeo, unionBox, REGION_BOX } from './mapkit';
-import { poolFor, roundItems, useRound, Summary, type GameProps, type Result } from './common';
+import { poolFor, roundItems, useRound, Summary, type GameProps, type Result, cfgBox, cfgLabel } from './common';
 import { W } from '../wiki/Wiki';
 import { hintFor } from '../wiki/wiki';
 
@@ -34,7 +34,7 @@ export function PinDrop({ cfg, data, exit, again }: GameProps) {
   const map = useRef<MapHandle>(null);
   const q = r.q;
   const tol = q ? levelKm(q.key) : 500;
-  const box = useMemo(() => (cfg.region ? REGION_BOX[cfg.region] ?? unionBox(poolFor(data, cfg)) : null), [data, cfg]);
+  const box = useMemo(() => cfgBox(cfg, (r) => REGION_BOX[r], poolFor(data, cfg), unionBox), [data, cfg]);
   const scene = useMemo(() => {
     const parts = [{ borders: q?.set !== 'seas' && q?.set !== 'straits' && q?.set !== 'lakes' }];
     if (pin) parts.push({ pins: [{ at: pin, color: r.result ? (r.result.ok ? GOOD : BAD) : HI, kind: 'pin' as const }] } as never);
@@ -162,7 +162,7 @@ export function TracePick({ cfg, data, exit, again }: GameProps) {
         )
       }
     >
-      <Prompt q={<>Which is the {q.name}?</>} hint={`Four ${setDef(cfg.set).label.toLowerCase()}, none labelled`} />
+      <Prompt q={<>Which is the {q.name}?</>} hint={`Four ${(cfg.pack ? cfgLabel(cfg).replace(/ of .*/, '').replace(/^.*: /, '') : setDef(cfg.set).label).toLowerCase()}, none labelled`} />
       <GameMap key={q.key} scene={scene} box={unionBox(opts)} projection="globe" label="Map with four numbered features" />
     </GameFrame>
   );

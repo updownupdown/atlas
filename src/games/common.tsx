@@ -1,6 +1,7 @@
 import { useMemo, useState, type ReactNode } from 'react';
 import type { AtlasData, Country, LonLat } from '../data/atlas';
-import { items as setItems, type Item, type SetKey } from '../data/sets';
+import { items as setItems, setDef, type Item, type SetKey } from '../data/sets';
+import { packItems, packMeta } from '../data/packs';
 import { mastery, pickKeys, type Mastery } from '../store/progress';
 import { GameFrame } from '../ui/kit';
 import { Icon } from '../ui/Icon';
@@ -14,6 +15,9 @@ export interface GameConfig {
   region?: string;
   /** how rounds are made, from the setup screen's choice */
   mode?: string;
+  /** a pack and one of its sets, in place of the world set */
+  pack?: string;
+  packSet?: string;
   /** YYYY-MM-DD for the shared daily puzzle */
   daily?: string;
   seed: string;
@@ -54,7 +58,10 @@ export function byId(data: AtlasData) {
   return m;
 }
 
-export function poolFor(data: AtlasData, cfg: { set: SetKey; territories: boolean; region?: string; mode?: string }) {
+type PoolCfg = { set: SetKey; territories: boolean; region?: string; mode?: string; pack?: string; packSet?: string };
+
+export function poolFor(data: AtlasData, cfg: PoolCfg) {
+  if (cfg.pack && cfg.packSet) return packItems(data, cfg.pack, cfg.packSet);
   // Flag Call picks countries, territories or both itself
   const flagMode = cfg.set === 'flags' ? cfg.mode : undefined;
   let pool = setItems(data, cfg.set, flagMode ? flagMode !== 'countries' : cfg.territories);
@@ -63,7 +70,7 @@ export function poolFor(data: AtlasData, cfg: { set: SetKey; territories: boolea
   return pool;
 }
 
-export function roundItems(data: AtlasData, cfg: { set: SetKey; n: number; territories: boolean; region?: string; mode?: string }, rand: Rand, filter?: (it: Item) => boolean): Item[] {
+export function roundItems(data: AtlasData, cfg: PoolCfg & { n: number }, rand: Rand, filter?: (it: Item) => boolean): Item[] {
   const { n } = cfg;
   let pool = poolFor(data, cfg);
   if (filter) pool = pool.filter(filter);
@@ -195,4 +202,20 @@ export function DirArrow({ deg, size = 22 }: { deg: number; size?: number }) {
 
 export function midpoint(a: LonLat, b: LonLat): LonLat {
   return [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
+}
+
+/** The area a round's map should show: the pack's, the region's, or none. */
+export function cfgBox(cfg: GameConfig, box: (r: string) => [number, number, number, number] | undefined, pool: Item[], union: (p: Item[]) => [number, number, number, number] | null) {
+  if (cfg.pack) return packMeta(cfg.pack)?.box ?? union(pool);
+  return cfg.region ? box(cfg.region) ?? union(pool) : null;
+}
+
+/** "Lakes of Canada", "Rivers of Europe" or "Countries" */
+export function cfgLabel(cfg: GameConfig) {
+  if (cfg.pack) {
+    const m = packMeta(cfg.pack);
+    const s = m?.sets.find((x) => x.key === cfg.packSet);
+    if (m && s) return m.group === 'world' ? `${m.name}: ${s.label}` : `${s.label} of ${m.name.replace(/^The /, 'the ')}`;
+  }
+  return `${setDef(cfg.set).label}${cfg.region ? ' of ' + cfg.region : ''}`;
 }

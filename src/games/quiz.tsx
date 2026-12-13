@@ -4,7 +4,7 @@ import { GameFrame, Prompt, Feedback, AnswerBox, Choices, Flag, useLetterHint, u
 import { Icon } from '../ui/Icon';
 import { useShapes } from '../data/useAtlas';
 import { theName } from '../data/atlas';
-import { setDef, type Item } from '../data/sets';
+import { type Item } from '../data/sets';
 import { record } from '../store/progress';
 import { useSettings } from '../store/settings';
 import { seeded, choiceList } from '../lib/rand';
@@ -12,7 +12,7 @@ import { matches } from '../data/match';
 import { merge, highlight, GOOD, BAD, HI } from '../map/scenes';
 import type { MapHandle } from '../map/MapView';
 import { GameMap, itemBox, poolScene, resolveTap, unionBox, REGION_BOX } from './mapkit';
-import { poolFor, roundItems, useRound, Summary, itemRegion, type GameProps, type Result } from './common';
+import { poolFor, roundItems, useRound, Summary, itemRegion, type GameProps, type Result, cfgBox, cfgLabel } from './common';
 import { W } from '../wiki/Wiki';
 import { hintFor } from '../wiki/wiki';
 
@@ -25,7 +25,7 @@ const NOUN: Record<string, string> = {
 export function NameAll({ cfg, data, exit, again }: GameProps) {
   const s = useSettings();
   const pool = useMemo(() => poolFor(data, cfg), [data, cfg]);
-  const world = useMemo(() => (cfg.region ? poolFor(data, { ...cfg, region: undefined }) : pool), [data, cfg, pool]);
+  const world = useMemo(() => (cfg.region && !cfg.pack ? poolFor(data, { ...cfg, region: undefined }) : pool), [data, cfg, pool]);
   const [found, setFound] = useState<Set<string>>(new Set());
   const [state, setState] = useState<'good' | 'bad' | undefined>();
   const [last, setLast] = useState<string>('');
@@ -46,7 +46,7 @@ export function NameAll({ cfg, data, exit, again }: GameProps) {
   // A hint first marks one missing place on the map, then spells it out
   const hint = usePickHint(remaining);
   const scene = useMemo(
-    () => merge(poolScene(pool, data, (it) => (found.has(it.key) ? GOOD : gaveUp ? BAD : it.name === hint.name ? HI : undefined), !!cfg.region)),
+    () => merge(poolScene(pool, data, (it) => (found.has(it.key) ? GOOD : gaveUp ? BAD : it.name === hint.name ? HI : undefined), !!(cfg.region || cfg.pack))),
     [pool, found, gaveUp, data, hint.name],
   );
 
@@ -66,7 +66,7 @@ export function NameAll({ cfg, data, exit, again }: GameProps) {
     } else {
       const already = pool.find((p) => found.has(p.key) && matches(raw, p));
       setState('bad');
-      const elsewhere = !already && cfg.region ? world.find((p) => matches(raw, p, false)) : undefined;
+      const elsewhere = !already && cfg.region && !cfg.pack ? world.find((p) => matches(raw, p, false)) : undefined;
       setLast(already ? `${already.name} is already on the map` : elsewhere ? `${elsewhere.name} isn't in ${cfg.region}` : '');
     }
     setTimeout(() => setState(undefined), 600);
@@ -76,7 +76,7 @@ export function NameAll({ cfg, data, exit, again }: GameProps) {
     const results: Result[] = pool.map((p) => ({ name: p.name, ok: found.has(p.key) })).sort((a, b) => Number(b.ok) - Number(a.ok));
     return <Summary title="Name Them All" results={results} exit={exit} again={again} score={{ value: `${found.size} of ${pool.length}`, label: `Named in ${clock}` }} />;
   }
-  const label = `${setDef(cfg.set).label}${cfg.region ? ' of ' + cfg.region : ''}`;
+  const label = cfgLabel(cfg);
   return (
     <GameFrame
       title={label}
@@ -122,7 +122,7 @@ export function NameAll({ cfg, data, exit, again }: GameProps) {
         )
       }
     >
-      <GameMap ref={map} scene={scene} box={cfg.region ? REGION_BOX[cfg.region] ?? unionBox(pool) : unionBox(pool)} label="Map of the places you have named" />
+      <GameMap ref={map} scene={scene} box={cfgBox(cfg, (r) => REGION_BOX[r], pool, unionBox) ?? unionBox(pool)} label="Map of the places you have named" />
     </GameFrame>
   );
 }
@@ -138,7 +138,7 @@ export function FindIt({ cfg, data, exit, again }: GameProps) {
   const [tries, setTries] = useState(0);
   const [hits, setHits] = useState<Map<string, boolean>>(new Map());
   const map = useRef<MapHandle>(null);
-  const box = useMemo(() => (cfg.region ? REGION_BOX[cfg.region] ?? unionBox(pool) : null), [pool, cfg.region]);
+  const box = useMemo(() => cfgBox(cfg, (r) => REGION_BOX[r], pool, unionBox), [pool, cfg]);
   const [outside, setOutside] = useState('');
 
   const scene = useMemo(() => {
@@ -149,7 +149,7 @@ export function FindIt({ cfg, data, exit, again }: GameProps) {
         const h = hits.get(it.key);
         return h === undefined ? undefined : h ? '#86C5B6' : '#F2C46D';
       },
-      !!cfg.region,
+      !!(cfg.region || cfg.pack),
     );
     const parts = [base];
     if (r.result && r.q) {

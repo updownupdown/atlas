@@ -28,7 +28,8 @@ export type SetKey =
   | 'islands'
   | 'deserts'
   | 'cities'
-  | 'provinces';
+  | 'provinces'
+  | 'peaks';
 
 export interface SetDef {
   key: SetKey;
@@ -52,6 +53,7 @@ export const SETS: SetDef[] = [
   { key: 'islands', label: 'Islands & peninsulas', group: 'Physical', colour: '#8A6A43', tappable: true },
   { key: 'deserts', label: 'Deserts & plains', group: 'Physical', colour: '#8A6A43', tappable: true },
   { key: 'provinces', label: 'Provinces & states', group: 'Regional', colour: '#1F5F8B', tappable: true },
+  { key: 'peaks', label: 'Mountains', group: 'Physical', colour: '#8A6A43', tappable: false },
 ];
 
 export const setDef = (k: SetKey) => SETS.find((s) => s.key === k)!;

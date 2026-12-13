@@ -10,7 +10,8 @@ import { PinDrop, TracePick, BareEarth, ShapeUp } from '../games/mapgames';
 import { AnchorPin, FurtherNorth, StraightLine, BorderRun, NeighbourRing, Joins, LineUp } from '../games/relations';
 import { Bearing, Warmer, Clues, FiveTaps } from '../games/daily';
 import { CrossSection, LayOfTheLand, Runoff, InView, PaceIt, TakeBearing, TrueSize, Coordinates } from '../craft/games';
-import { GameFrame } from '../ui/kit';
+import { GameFrame, Loading } from '../ui/kit';
+import { usePack } from '../data/packs';
 import { ShadeCtx } from '../craft/view';
 
 const COMPONENTS: Record<string, ComponentType<GameProps>> = {
@@ -59,13 +60,19 @@ export default function GameHost({ id }: { id: string }) {
       territories: settings.territories,
       region: q.get('region') || undefined,
       mode: q.get('mode') || def?.defaultMode,
+      pack: q.get('pack') || undefined,
+      packSet: q.get('pset') || undefined,
       daily,
       seed,
     }),
     [seed, q.toString()],
   );
   const Comp = COMPONENTS[id];
-  const exit = () => back(daily ? 'today' : 'play');
+  const pack = q.get('pack') || undefined;
+  const { doc: packDoc, err: packErr } = usePack(pack);
+  const exit = () => back(daily ? 'today' : pack ? `pack/${pack}` : 'play');
+  if (pack && packErr) return <GameFrame title="Not found" onClose={exit}><div className="empty">This pack could not be loaded.</div></GameFrame>;
+  if (pack && !packDoc) return <div className="game"><Loading /></div>;
   if (!Comp || !def) return <GameFrame title="Not found" onClose={exit}><div className="empty">That game could not be found.</div></GameFrame>;
   return (
     <ShadeCtx.Provider value={cfg.mode !== 'lines'}>

@@ -14,4 +14,5 @@ export const SET_ICON: Record<SetKey, IconName> = {
   islands: 'island',
   deserts: 'dune',
   provinces: 'map',
+  peaks: 'mountain',
 };

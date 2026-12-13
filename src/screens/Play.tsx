@@ -3,6 +3,7 @@ import { GAMES, FAMILIES, type GameDef } from '../games/registry';
 import { Icon } from '../ui/Icon';
 import { go } from '../lib/router';
 import { fold } from '../data/match';
+import { PackList } from './Pack';
 
 export function GameRow({ g, onClick }: { g: GameDef; onClick?: () => void }) {
   return (
@@ -39,7 +40,7 @@ export function Play() {
           <label className="field grow searchfield">
             <Icon name="search" color="var(--ink-3)" />
             <span className="sr">Search games</span>
-            <input ref={input} value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search games" autoComplete="off" enterKeyHint="search" onKeyDown={(e) => e.key === 'Escape' && close()} />
+            <input ref={input} value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search games and packs" autoComplete="off" enterKeyHint="search" onKeyDown={(e) => e.key === 'Escape' && close()} />
             <button className="iconbtn bare" aria-label="Close search" onClick={close}>
               <Icon name="close" size={20} />
             </button>
@@ -65,7 +66,9 @@ export function Play() {
           </div>
         </div>
       ))}
-      {shown.length === 0 && <div className="empty">No games match “{q}”</div>}
+      <PackList filter={fq} />
+      {shown.length === 0 && !fq && null}
+      {shown.length === 0 && fq && <div className="empty">No games match “{q}”</div>}
     </div>
   );
 }

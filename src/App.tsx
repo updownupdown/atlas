@@ -1,5 +1,6 @@
 import { lazy, Suspense, useEffect } from 'react';
 import { useRoute, go } from './lib/router';
+import { PackPage } from './screens/Pack';
 import { Icon, type IconName } from './ui/Icon';
 import { Loading } from './ui/kit';
 import { useData } from './data/useAtlas';
@@ -25,8 +26,8 @@ export function App() {
   const data = useData();
   const updateReady = useUpdateReady();
   const top = path[0] ?? '';
-  const isTab = TABS.some((t) => t.key === top) || top === 'daily' || top === 'craft' || top === 'settings';
-  const tab = top === 'play' || top === 'craft' || top === 'setup' || top === 'game' ? 'play' : top === 'today' || top === 'daily' ? 'today' : '';
+  const isTab = TABS.some((t) => t.key === top) || top === 'pack' || top === 'daily' || top === 'craft' || top === 'settings';
+  const tab = top === 'play' || top === 'craft' || top === 'pack' || top === 'setup' || top === 'game' ? 'play' : top === 'today' || top === 'daily' ? 'today' : '';
   // old links to the Settings page open the Settings modal over the globe
   useEffect(() => {
     if (top === 'settings') {
@@ -41,6 +42,7 @@ export function App() {
   else if (top === 'craft') body = <Play />;
   else if (top === 'today' || top === 'daily') body = <Today />;
   else if (top === 'setup') body = <Setup id={path[1]} />;
+  else if (top === 'pack') body = <PackPage id={path[1]} />;
   else if (top === 'game') body = null;
   else body = <AtlasHome />;
 
