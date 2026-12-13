@@ -179,6 +179,8 @@ export function FurtherNorth({ cfg, data, exit, again }: GameProps) {
   );
 }
 
+const listAnd = (xs: string[]) => (xs.length < 2 ? xs.join('') : xs.slice(0, -1).join(', ') + ' and ' + xs[xs.length - 1]);
+
 /* ------------------------------------------------------------ Straight Line */
 
 function countriesAt(p: LonLat, shapes: Shapes) {
@@ -387,6 +389,8 @@ export function BorderRun({ cfg, data, exit, again }: GameProps) {
   };
   const giveUp = () => {
     setGaveUp(true);
+    const box = unionBox(cur.best.map((id) => ids.get(id)).filter((c): c is NonNullable<typeof c> => !!c).map((c) => ({ at: c.at })));
+    if (box) setTimeout(() => map.current?.fitBox(box), 60);
     r.answer({ name: `${cur.a.name} to ${cur.b.name}`, ok: false, detail: `best ${cur.best.length - 1}` });
   };
   return (
@@ -586,7 +590,7 @@ export function Joins({ cfg, data, exit, again }: GameProps) {
         <>
           {r.result && (
             <Feedback tone={r.result.ok ? 'good' : 'bad'}>
-              {cur.kind === 'strait' ? <>The {cur.place.name} joins <b>{cur.correct.join(' and ')}</b></> : <>The {cur.place.name} flows through {allOn} countries, including <b>{cur.correct.join(', ')}</b></>}
+              {cur.kind === 'strait' ? <>The {cur.place.name} joins <b>{listAnd(cur.correct)}</b></> : allOn > cur.correct.length ? <>The {cur.place.name} flows through {allOn} countries, including <b>{listAnd(cur.correct)}</b></> : <>The {cur.place.name} flows through <b>{listAnd(cur.correct)}</b></>}
             </Feedback>
           )}
           <div className="choices" style={{ gridTemplateColumns: '1fr 1fr' }}>
@@ -687,6 +691,19 @@ export function LineUp({ cfg, data, exit, again }: GameProps) {
       }
     >
       <Prompt q={SORT_Q[cur.by]} hint="Tap them in order. Tap again to take one back" />
+      {r.result ? (
+        <div className="minimap tall">
+          <GameMap
+            key={'lu' + r.i}
+            scene={merge({ borders: true, pins: shown.map((t, i) => ({ at: t.at, kind: 'dot' as const, color: order[i] === t.id ? GOOD : BAD, label: `${i + 1} ${t.name}` })) })}
+            box={unionBox(shown.map((t) => ({ at: t.at, bbox: [t.at[0] - 4, t.at[1] - 4, t.at[0] + 4, t.at[1] + 4] as [number, number, number, number] })))}
+            controls={false}
+            label="Map of the four places"
+          />
+        </div>
+      ) : (
+        <div className="fn-hint"><Icon name="sort" /><span>{cur.by === 'lat' ? 'Picture them on the globe, from the top down.' : 'Go with your best sense of scale. The numbers show after you check.'}</span></div>
+      )}
       <div className="choices low" style={{ padding: '4px 16px 8px' }}>
         {shown.map((t, i) => {
           const pos = order.indexOf(t.id);
