@@ -21,15 +21,30 @@ export function GameFrame({
   footer?: ReactNode;
   fixed?: boolean;
 }) {
+  const game = useRef<HTMLDivElement>(null);
+  const bar = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    // The bar floats over the stage as frosted glass; the stage starts below it.
+    const b = bar.current, g = game.current;
+    if (!b || !g) return;
+    const set = () => g.style.setProperty('--gb-h', b.offsetHeight + 'px');
+    set();
+    const ro = new ResizeObserver(set);
+    ro.observe(b);
+    return () => ro.disconnect();
+  }, []);
   return (
-    <div className="game">
-      <div className="gamebar">
+    <div className="game" ref={game}>
+      <div className="gamebar" ref={bar}>
         <div className="top">
           <button className="iconbtn" aria-label="Leave game" onClick={onClose}>
             <Icon name="close" />
           </button>
-          <div className="label">{title}</div>
-          {meta != null && <div className="meta">{meta}</div>}
+          <div className="label">
+            <div className="t">{title}</div>
+            {meta != null && <div className="meta">{meta}</div>}
+          </div>
+          <span className="spacer" aria-hidden="true" />
         </div>
         {progress != null && (
           <div className="progress" role="progressbar" aria-valuenow={Math.round(progress * 100)} aria-valuemin={0} aria-valuemax={100}>
