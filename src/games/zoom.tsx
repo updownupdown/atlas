@@ -46,12 +46,22 @@ export function ZoomOut({ cfg, data, exit, again }: GameProps) {
   const hint = useLetterHint(q?.name);
   const views = useMemo(() => (q ? zoomViews(q) : []), [q]);
   const opts = useMemo(() => (q ? choiceList(q, neighboursOf(q, pool, 8, Math.random), 4, Math.random) : []), [q, pool]);
+  // rivers and lakes drawn faintly, so the plain map has something to read too
+  const water = useMemo(
+    () => ({
+      physical: [
+        ...(data.layers.rivers ?? []).map((p) => ({ id: p.id, stroke: '#7FB2D3', width: 1.4 })),
+        ...(data.layers.lakes ?? []).map((p) => ({ id: p.id, fill: '#C8E2EE', stroke: '#7FB2D3', width: 1 })),
+      ],
+    }),
+    [data],
+  );
   // borders only show in the last two views, as a bit of extra help
   const scene = useMemo(() => {
     if (!q) return merge({});
-    if (r.result) return merge({ borders: true, relief: true }, highlight(q, r.result.ok ? GOOD : BAD, { label: true, fillAlpha: 0.3 }));
-    return merge({ borders: view >= 3, relief: true });
-  }, [q, r.result, view]);
+    if (r.result) return merge({ borders: true, relief: true }, water, highlight(q, r.result.ok ? GOOD : BAD, { label: true, fillAlpha: 0.3 }));
+    return merge({ borders: view >= 3, relief: true }, water);
+  }, [q, r.result, view, water]);
 
   // widen the view after each wrong guess, and frame the answer at the end
   useEffect(() => {
@@ -65,7 +75,7 @@ export function ZoomOut({ cfg, data, exit, again }: GameProps) {
   if (r.done)
     return <Summary title="Zoom Out" results={r.results} exit={exit} again={again} score={{ value: `${total} points`, label: `out of ${r.total * 100}` }} />;
   const it = q!;
-  const noun = it.set === 'capitals' ? 'capital' : setDef(it.set).label.replace(/s$/, '').toLowerCase();
+  const noun = it.set === 'capitals' ? 'capital' : it.set === 'cities' ? 'city' : it.kind.toLowerCase();
   const finish = (ok: boolean) => {
     const pts = ok ? Math.round(ZOOM_POINTS[view] * (hint.used ? 0.5 : 1)) : 0;
     setTotal((t) => t + pts);
