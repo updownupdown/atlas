@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Icon, type IconName } from './Icon';
 import { flagUrl } from '../data/atlas';
 import { fold, matches, suggest } from '../data/match';
+import { touchFirst } from '../lib/viewport';
 
 export function GameFrame({
   title,
@@ -104,7 +105,8 @@ export function AnswerBox<T extends Answerable>({
     if (hintText != null) setV(hintText);
   }, [hintText]);
   useEffect(() => {
-    if (autoFocus) ref.current?.focus({ preventScroll: true });
+    // On a phone the keyboard would cover the game before it's even seen
+    if (autoFocus && !touchFirst()) ref.current?.focus({ preventScroll: true });
   }, []);
   const submit = (it?: T) => {
     const picked = it ?? (sel >= 0 ? sug[sel] : undefined);
@@ -118,7 +120,7 @@ export function AnswerBox<T extends Answerable>({
   };
   const showSug = sug.length > 0 && !(sug.length === 1 && fold(sug[0].name) === fold(v));
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+    <div className="answerbox">
       {showSug && (
         <div className="suggest" role="listbox">
           {sug.map((s, i) => (

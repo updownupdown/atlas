@@ -40,7 +40,8 @@
 }
 
 * { box-sizing: border-box; }
-html, body, #root { margin: 0; height: 100%; }
+html, body { margin: 0; height: 100%; }
+#root { margin: 0; height: var(--app-h, 100%); }
 body { overscroll-behavior: none; overflow: hidden; }
 button, input { font: inherit; color: inherit; }
 button { cursor: pointer; }
@@ -257,3 +258,17 @@ button { cursor: pointer; }
 .crash .ic { width: 44px; height: 44px; color: var(--ink-3); opacity: 0.6; }
 .crash h2 { margin: 6px 0 0; font-size: 22px; }
 .crash p { margin: 0 0 12px; color: var(--ink-3); font-size: 16px; }
+
+/* ---------- keyboard up: give the space to the map and the answer ---------- */
+.answerbox { position: relative; display: flex; flex-direction: column; gap: 8px; }
+.answerbox .suggest { position: absolute; left: 0; right: 0; bottom: calc(100% + 8px); z-index: 6; }
+html.kb .prompt { padding: 2px 20px 6px; }
+html.kb .prompt .q { font-size: 19px; }
+html.kb .prompt .hint { display: none; }
+html.kb .warmscale { display: none; }
+html.kb .footer { padding-top: 6px; padding-bottom: 8px; gap: 6px; }
+html.kb .footer .flash { font-size: 15px; }
+html.kb .outlinebox { width: 120px; height: 120px; border-radius: 18px; }
+html.kb .guess { height: 40px; }
+html.kb .guess.empty { display: none; }
+html.kb .gamebar .top { height: 38px; }

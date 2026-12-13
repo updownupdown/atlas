@@ -13,6 +13,7 @@ import {
 import type { Geo, LonLat, Shapes } from '../data/atlas';
 import { loadHiCountries } from '../data/atlas';
 import { useShapes } from '../data/useAtlas';
+import { GlobeFrame, prepack } from './globe';
 
 export type ProjectionKind = 'globe' | 'flat' | 'azimuthal';
 
@@ -109,6 +110,11 @@ export const MapView = forwardRef<MapHandle, Props>(function MapView(
     anim: 0,
     vel: [0, 0] as [number, number],
     raf: 0,
+    /** set when detailed shapes can't keep up while moving on this device */
+    slow: 0,
+    lastMs: 0,
+    /** true while a glide or flight is running */
+    moving: false,
   });
   const props = useRef({ scene, projection, onTap, hit, minZoom, maxZoom, shapes, azKm, interactive });
   props.current = { scene, projection, onTap, hit, minZoom, maxZoom, shapes, azKm, interactive };
@@ -127,10 +133,35 @@ export const MapView = forwardRef<MapHandle, Props>(function MapView(
     if (kind === 'azimuthal') {
       return geoAzimuthalEquidistant().rotate([-s.center[0], -s.center[1]]).translate([s.w / 2, s.h / 2]).scale(((base * 0.92) / (props.current.azKm / 6371)) * s.zoom).clipAngle(179.9);
     }
-    return geoOrthographic().rotate([-s.center[0], -s.center[1]]).translate([s.w / 2, s.h / 2]).scale(base * 0.92 * s.zoom).clipAngle(90).precision(0.4);
+    return geoOrthographic().rotate([-s.center[0], -s.center[1]]).translate([s.w / 2, s.h / 2]).scale(base * 0.92 * s.zoom).clipAngle(90).precision(0.6);
   };
 
   const draw = () => {
+    const t0 = performance.now();
+    paint();
+    const s = st.current;
+    const ms = performance.now() - t0;
+    s.lastMs = ms;
+    // If detailed shapes make moving frames slow on this device, fall back to
+    // the lighter shapes while moving. Most phones never need this.
+    if ((s.dragging || s.moving) && ms > 30) s.slow = Math.min(s.slow + 1, 5);
+    if (perfOverlay && canvas.current) {
+      const ctx = canvas.current.getContext('2d')!;
+      ctx.font = '600 12px sans-serif';
+      ctx.fillStyle = '#18222E';
+      ctx.fillText(`${ms.toFixed(1)} ms ${useHiNow() ? 'detail' : 'light'}`, 8, 16);
+    }
+  };
+
+  const useHiNow = () => {
+    const s = st.current;
+    if (!s.hi) return false;
+    // Flat maps still go through d3, which is too slow for detail while moving.
+    if (props.current.projection !== 'globe') return !s.dragging && !s.moving && s.zoom >= 2.2;
+    return !(s.slow >= 3 && (s.dragging || s.moving));
+  };
+
+  const paint = () => {
     const cv = canvas.current;
     const sh = props.current.shapes;
     const s = st.current;
@@ -165,16 +196,28 @@ export const MapView = forwardRef<MapHandle, Props>(function MapView(
     }
 
     if (!sh) return;
-    const useHi = !s.dragging && s.zoom >= 2.2 && s.hi;
+    const useHi = useHiNow();
     const cshape = (id: string) => (useHi && s.hi!.get(id)) || sh.countries.get(id);
+    // On the globe, shapes go through the fast painter; flat maps use d3.
+    const gf = globe ? new GlobeFrame({ center: s.center, r, cx: proj.translate()[0], cy: proj.translate()[1], halfDiag: Math.hypot(s.w, s.h) / 2, w: s.w, h: s.h }) : null;
+    const shapePath = (list: Iterable<Geo>, withLine = false): [Path2D, Path2D | null] => {
+      const f = new Path2D();
+      const l = withLine && gf ? new Path2D() : null;
+      if (gf) for (const g of list) gf.add(g, f, l);
+      else {
+        const pp = geoPath(proj, f as unknown as CanvasRenderingContext2D);
+        for (const g of list) pp(g);
+      }
+      return [f, l];
+    };
 
     if (sc.depth !== false && kind !== 'azimuthal') {
-      for (const d of sh.depth) {
-        ctx.beginPath();
-        path(d);
-        ctx.fillStyle = d.properties.id === 'd200' ? C.sea : C.seaDeep;
-        ctx.fill();
-      }
+      const deep = sh.depth.filter((d) => d.properties.id !== 'd200');
+      const mid = sh.depth.filter((d) => d.properties.id === 'd200');
+      ctx.fillStyle = C.sea;
+      ctx.fill(shapePath(mid)[0]);
+      ctx.fillStyle = C.seaDeep;
+      ctx.fill(shapePath(deep)[0]);
     }
 
     if (sc.graticule) {
@@ -215,42 +258,42 @@ export const MapView = forwardRef<MapHandle, Props>(function MapView(
     drawPhys(physUnder);
 
     if (sc.land !== false) {
-      // plain land in one pass, coloured countries one by one
+      // Plain land in one path, coloured countries grouped by colour. Each
+      // shape is projected once and the same paths give fills and outlines.
       const fill = sc.countryFill;
-      ctx.beginPath();
-      const coloured: [Geo, string][] = [];
+      const plain: Geo[] = [];
+      const byColour = new Map<string, Geo[]>();
       for (const [id] of sh.countries) {
         const g = cshape(id)!;
         const f = fill?.(id);
-        if (f) coloured.push([g, f]);
-        else path(g);
+        if (f) {
+          const arr = byColour.get(f);
+          if (arr) arr.push(g);
+          else byColour.set(f, [g]);
+        } else plain.push(g);
       }
-      for (const g of sh.neutral) path(g);
+      for (const g of sh.neutral) plain.push((useHi && s.hi!.get(g.properties.id)) || g);
+      const [plainF, plainL] = shapePath(plain, true);
       ctx.fillStyle = C.land;
-      ctx.fill();
-      for (const [g, f] of coloured) {
-        ctx.beginPath();
-        path(g);
+      ctx.fill(plainF);
+      const outlines: Path2D[] = [plainL ?? plainF];
+      for (const [f, list] of byColour) {
+        const [cf, cl] = shapePath(list, true);
         ctx.fillStyle = f;
-        ctx.fill();
+        ctx.fill(cf);
+        outlines.push(cl ?? cf);
       }
-      if (sc.relief) drawRelief(ctx, path, sh);
-      // borders
+      if (sc.relief) drawRelief(ctx, shapePath, sh);
+      ctx.lineJoin = 'round';
       if (sc.borders !== false) {
-        ctx.beginPath();
-        for (const [id] of sh.countries) path(cshape(id)!);
         ctx.strokeStyle = C.border;
         ctx.lineWidth = s.zoom > 3 ? 0.9 : 0.6;
-        ctx.stroke();
       } else {
         // coastline only
-        ctx.beginPath();
-        for (const [id] of sh.countries) path(cshape(id)!);
-        for (const g of sh.neutral) path(g);
         ctx.strokeStyle = 'rgba(120,140,150,0.35)';
         ctx.lineWidth = 0.6;
-        ctx.stroke();
       }
+      for (const o of outlines) ctx.stroke(o);
     }
     drawPhys(physOver);
 
@@ -352,6 +395,7 @@ export const MapView = forwardRef<MapHandle, Props>(function MapView(
       const dip = Math.sin(Math.PI * e) * Math.min(0.6, far / 2);
       s.zoom = Math.exp(Math.log(z0) + (Math.log(z1) - Math.log(z0)) * e) * (1 - dip * 0.5);
       if (s.zoom < props.current.minZoom) s.zoom = props.current.minZoom;
+      s.moving = t < 1;
       draw();
       if (t < 1) requestAnimationFrame(step);
       else maybeHi();
@@ -380,8 +424,13 @@ export const MapView = forwardRef<MapHandle, Props>(function MapView(
 
   const maybeHi = () => {
     const s = st.current;
-    if (s.zoom >= 1.6 && !s.hi) {
+    if (s.moving) {
+      s.moving = false;
+      schedule();
+    }
+    if (!s.hi) {
       loadHiCountries().then((m) => {
+        if (!s.hi) prepack(m.values());
         s.hi = m;
         schedule();
       });
@@ -409,13 +458,20 @@ export const MapView = forwardRef<MapHandle, Props>(function MapView(
     schedule();
   }, [scene, projection, shapes]);
 
+  useEffect(() => {
+    if (shapes) prepack([...shapes.countries.values(), ...shapes.neutral, ...shapes.depth]);
+  }, [shapes]);
+
   // size
   useEffect(() => {
     const el = wrap.current!;
     const ro = new ResizeObserver(() => {
       const s = st.current;
       const r = el.getBoundingClientRect();
-      if (!s.base || Math.abs(r.width - s.w) > 1 || r.height > s.h + 80) s.base = Math.min(r.width, r.height) / 2;
+      // A short map (keyboard up, a tall footer) still gets a good-sized globe;
+      // its top and bottom can run off the edge, and it pans.
+      const want = Math.min(r.width, Math.max(r.height, r.width * 0.9)) / 2;
+      if (!s.base || Math.abs(r.width - s.w) > 1 || want > s.base + 40) s.base = want;
       s.w = r.width;
       s.h = r.height;
       s.dpr = Math.min(2, window.devicePixelRatio || 1);
@@ -465,6 +521,7 @@ export const MapView = forwardRef<MapHandle, Props>(function MapView(
       pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
       st.current.anim++;
       st.current.vel = [0, 0];
+      st.current.moving = false;
       if (pts.size === 1) {
         start = { x: e.clientX, y: e.clientY, t: performance.now() };
         last = { x: e.clientX, y: e.clientY, t: performance.now() };
@@ -521,10 +578,12 @@ export const MapView = forwardRef<MapHandle, Props>(function MapView(
             vx *= 0.92;
             vy *= 0.92;
             if (Math.hypot(vx, vy) < 0.02) {
+              s.moving = false;
               draw();
               maybeHi();
               return;
             }
+            s.moving = true;
             panBy(vx * 16, vy * 16);
             draw();
             requestAnimationFrame(glide);
@@ -643,18 +702,18 @@ function geoCircleAt(at: LonLat, kmR: number) {
   return { type: 'LineString' as const, coordinates: coords };
 }
 
-function drawRelief(ctx: CanvasRenderingContext2D, path: ReturnType<typeof geoPath>, sh: Shapes) {
-  for (const [id, g] of sh.physical) {
-    if (!id.startsWith('rg:')) continue;
-    ctx.beginPath();
-    path(g);
-    ctx.fillStyle = C.relief;
-    ctx.fill();
-    ctx.strokeStyle = 'rgba(140,110,70,0.18)';
-    ctx.lineWidth = 0.8;
-    ctx.stroke();
-  }
+function drawRelief(ctx: CanvasRenderingContext2D, shapePath: (l: Iterable<Geo>, line?: boolean) => [Path2D, Path2D | null], sh: Shapes) {
+  const ranges: Geo[] = [];
+  for (const [id, g] of sh.physical) if (id.startsWith('rg:')) ranges.push(g);
+  const [f, l] = shapePath(ranges, true);
+  ctx.fillStyle = C.relief;
+  ctx.fill(f);
+  ctx.strokeStyle = 'rgba(140,110,70,0.18)';
+  ctx.lineWidth = 0.8;
+  ctx.stroke(l ?? f);
 }
+
+const perfOverlay = typeof location !== 'undefined' && location.search.includes('perf');
 
 function drawPin(ctx: CanvasRenderingContext2D, x: number, y: number, p: Pin) {
   const col = p.color ?? '#D9732B';

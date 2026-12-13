@@ -4,6 +4,9 @@ import './styles.css';
 import { App } from './App';
 import { initProgress } from './store/progress';
 import './pwa';
+import { trackViewport } from './lib/viewport';
+
+trackViewport();
 
 initProgress().finally(() => {
   createRoot(document.getElementById('root')!).render(
