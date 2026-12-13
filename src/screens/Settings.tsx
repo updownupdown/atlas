@@ -150,7 +150,7 @@ export function Settings() {
       <div className="section">
         <h2>Sources and licences</h2>
         <div className="list">
-          {[...data.sources, { name: 'Outfit typeface', licence: 'SIL Open Font Licence', url: 'https://github.com/Outfitio/Outfit-Fonts' }].map((src) => (
+          {[...data.sources, { name: 'Outfit typeface', licence: 'SIL Open Font Licence', url: 'https://github.com/Outfitio/Outfit-Fonts' }, { name: 'Wikipedia articles (needs a connection)', licence: 'CC BY-SA 4.0', url: 'https://en.wikipedia.org/wiki/Wikipedia:Copyrights' }].map((src) => (
             <a key={src.name} className="li" href={src.url} target="_blank" rel="noreferrer" style={{ textDecoration: 'none' }}>
               <div className="grow">
                 <div>{src.name}</div>
