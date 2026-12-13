@@ -12,13 +12,28 @@ import { matches } from '../data/match';
 import { merge, highlight, GOOD, BAD, HI } from '../map/scenes';
 import type { MapHandle } from '../map/MapView';
 import { GameMap, itemBox, poolScene, resolveTap, unionBox, REGION_BOX } from './mapkit';
-import { poolFor, roundItems, useRound, Summary, itemRegion, type GameProps, type Result, cfgBox, cfgLabel } from './common';
+import { poolFor, roundItems, useRound, Summary, itemRegion, type GameProps, type GameConfig, type Result, cfgBox, cfgLabel } from './common';
+import { packMeta } from '../data/packs';
 import { W } from '../wiki/Wiki';
 import { hintFor } from '../wiki/wiki';
 
 const NOUN: Record<string, string> = {
   countries: 'country', capitals: 'capital', flags: 'country', provinces: 'province or state', seas: 'sea', straits: 'strait', lakes: 'lake', rivers: 'river', ranges: 'mountain range', islands: 'island or peninsula', deserts: 'desert or plain', cities: 'city',
+  peaks: 'mountain',
 };
+
+/** The word for one place: from a pack's own set name where it has one. */
+function nounFor(cfg: GameConfig) {
+  const m = cfg.pack ? packMeta(cfg.pack) : undefined;
+  const s = m?.sets.find((x) => x.key === cfg.packSet);
+  if (s && m?.group !== 'world' && /^(provinces|countries)$/.test(s.base)) {
+    const one = (w: string) => w.replace(/ies$/, 'y').replace(/(ces|tes|ns|ts|ds|es|ries)$/, (x) => x.slice(0, -1)).replace(/s$/, '');
+    const words = s.label.split(' and ').map((w) => w.split(' ').map(one).join(' '));
+    const t = words.join(' or ');
+    return /^(Irish|Alpine)/.test(t) ? t : t[0].toLowerCase() + t.slice(1);
+  }
+  return NOUN[cfg.set] ?? 'place';
+}
 
 /* ------------------------------------------------------------ Name Them All */
 
@@ -110,7 +125,7 @@ export function NameAll({ cfg, data, exit, again }: GameProps) {
               onSubmit={submit}
               state={state}
               hintText={hint.text}
-              placeholder={`Name a ${NOUN[cfg.set]}`}
+              placeholder={`Name a${/^[aeiouAEIOU]/.test(nounFor(cfg)) ? 'n' : ''} ${nounFor(cfg)}`}
               extra={
                 <>
                   {s.hints && <HintButton hint={hint} />}
@@ -190,7 +205,7 @@ export function FindIt({ cfg, data, exit, again }: GameProps) {
       else setTries(1);
     }
   };
-  const noun = NOUN[cfg.set];
+  const noun = nounFor(cfg);
   return (
     <GameFrame
       title="Find It"

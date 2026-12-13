@@ -215,7 +215,7 @@ export function cfgLabel(cfg: GameConfig) {
   if (cfg.pack) {
     const m = packMeta(cfg.pack);
     const s = m?.sets.find((x) => x.key === cfg.packSet);
-    if (m && s) return m.group === 'world' ? `${m.name}: ${s.label}` : `${s.label} of ${m.name.replace(/^The /, 'the ')}`;
+    if (m && s) return m.group === 'world' ? `${m.name}: ${s.label}` : `${s.label} of ${/^(United States|UK )/.test(m.name) ? 'the ' + m.name : m.name.replace(/^The /, 'the ')}`;
   }
   return `${setDef(cfg.set).label}${cfg.region ? ' of ' + cfg.region : ''}`;
 }

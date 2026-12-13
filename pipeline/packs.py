@@ -135,6 +135,10 @@ def country_at(pt):
 
 
 # ------------------------------------------------------------------ pack builder
+# frames that suit a phone better than the full extent (far-off islands left out)
+BOX_OVERRIDE = {'usa': (-127, 23, -66, 50), 'australia': (112, -44.5, 154.5, -10), 'pacific': (138, -30, 232, 22), 'japan': (128, 30, 146, 45.6), 'canada': (-141, 41.6, -52.6, 76)}
+
+
 class Pack:
     def __init__(self, pid, area):
         self.id, self.area, self.sets, self.feats, self.ids = pid, area, [], defaultdict(list), set()
@@ -186,7 +190,7 @@ class Pack:
         doc = {'id': self.id, 'sets': self.sets, 'topo': topo}
         path = os.path.join(OUT, self.id + '.json')
         json.dump(doc, open(path, 'w'), ensure_ascii=False, separators=(',', ':'))
-        b = self.area.bounds
+        b = BOX_OVERRIDE.get(self.id) or self.area.bounds
         INDEX.append({**{k: v for k, v in meta.items() if k != 'simplify'}, 'id': self.id, 'box': [r(b[0], 2), r(b[1], 2), r(b[2], 2), r(b[3], 2)],
                       'sets': [{'key': s['key'], 'label': s['label'], 'base': s['base'], 'icon': s['icon'], 'n': len(s['items'])} for s in self.sets],
                       'kb': os.path.getsize(path) // 1024})
@@ -243,7 +247,7 @@ def set_provinces(pk, a3s, label='Provinces and states', group=None, drop_types=
     items = []
     for name, gs in sorted(groups.items()):
         g = unary_union(gs)
-        items.append(pk.place('pv', nice(name), g, 'Province', 'provinces'))
+        items.append(pk.place('pv', re.sub(r' (Prefecture|Province|Region|Department)$', '', nice(name)), g, 'Province', 'provinces'))
     pk.add_set('provinces', label, 'provinces', items, 'map')
 
 

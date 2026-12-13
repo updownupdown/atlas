@@ -33,8 +33,15 @@ export function PinDrop({ cfg, data, exit, again }: GameProps) {
   const [total, setTotal] = useState(0);
   const map = useRef<MapHandle>(null);
   const q = r.q;
-  const tol = q ? levelKm(q.key) : 500;
   const box = useMemo(() => cfgBox(cfg, (r) => REGION_BOX[r], poolFor(data, cfg), unionBox), [data, cfg]);
+  // in a pack or region, a pin anywhere in it should not count: keep the
+  // circle to about a tenth of the area the places spread over
+  const spread = useMemo(() => {
+    if (!cfg.pack && !cfg.region) return Infinity;
+    const b = unionBox(poolFor(data, cfg));
+    return b ? km([b[0], b[1]], [b[2], b[3]]) : Infinity;
+  }, [data, cfg]);
+  const tol = q ? Math.min(levelKm(q.key), Math.max(25, Math.round(spread / 120) * 10)) : 500;
   const scene = useMemo(() => {
     const parts = [{ borders: q?.set !== 'seas' && q?.set !== 'straits' && q?.set !== 'lakes' }];
     if (pin) parts.push({ pins: [{ at: pin, color: r.result ? (r.result.ok ? GOOD : BAD) : HI, kind: 'pin' as const }] } as never);
