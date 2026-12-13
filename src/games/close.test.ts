@@ -23,7 +23,8 @@ describe('close choices', () => {
   it('picks close wrong answers', () => {
     const flags = show('flags', 'Romania');
     console.log('Romania flag:', flags.slice(0, 6).join(', '));
-    expect(flags.slice(0, 4)).toContain('Chad');
+    expect(flags).not.toContain('Chad');
+    expect(flags.slice(0, 4)).toContain('Moldova');
     console.log('Ireland flag:', show('flags', 'Ireland').slice(0, 6).join(', '));
     for (const n of ['Chad', 'Indonesia', 'Norway', 'Australia', 'Honduras', 'Senegal', 'Colombia', 'Slovenia', 'Haiti', 'Qatar', 'Egypt', 'Japan', 'Mexico'])
       console.log(n + ' flag:', show('flags', n).slice(0, 5).join(', '));

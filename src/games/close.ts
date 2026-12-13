@@ -17,8 +17,14 @@ import { byId } from './common';
  */
 
 const SIM = flagSim as unknown as Record<string, string[]> & { _same: Record<string, string[]> };
-const sameFlag = (a: Item, b: Item) =>
-  !!a.country && !!b.country && (SIM._same[a.country.iso2.toLowerCase()] ?? []).includes(b.country.iso2.toLowerCase());
+// Flags that can't be told apart as drawn here (the flags are all shown at the
+// same shape, so Indonesia and Monaco match exactly), on top of the exact copies
+const LOOK_SAME = [['id', 'mc'], ['td', 'ro'], ['no', 'sj', 'bv']];
+const sameFlag = (a: Item, b: Item) => {
+  if (!a.country || !b.country) return false;
+  const x = a.country.iso2.toLowerCase(), y = b.country.iso2.toLowerCase();
+  return (SIM._same[x] ?? []).includes(y) || LOOK_SAME.some((g) => g.includes(x) && g.includes(y));
+};
 
 /**
  * Flags that people often mix up, by ISO code. Being in the same group counts
