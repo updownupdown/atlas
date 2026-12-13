@@ -116,7 +116,9 @@ export interface Detail {
 }
 let detP: Promise<Detail> | null = null;
 export function loadDetail() {
-  return (detP ??= getJSON<Topology>('detail.json').then((t) => ({ adm1: topoFeatures(t, 'adm1'), lakes: topoFeatures(t, 'lakes') })));
+  // the build names its layers adm1-lines and lakes-s; take whichever starts with the name
+  const pick = (t: Topology, n: string) => topoFeatures(t, Object.keys(t.objects).find((k) => k === n || k.startsWith(n + '-')) ?? n);
+  return (detP ??= getJSON<Topology>('detail.json').then((t) => ({ adm1: pick(t, 'adm1'), lakes: pick(t, 'lakes') })));
 }
 
 export const flagUrl = (iso2: string) => import.meta.env.BASE_URL + 'flags/' + iso2 + '.svg';
