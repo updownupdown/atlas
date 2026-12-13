@@ -636,7 +636,7 @@ function MercatorWorld({ shapes, a, b }: { shapes: NonNullable<ReturnType<typeof
         const W = w - 32, H = h - 8;
         // frame the two countries with room around them, so both read clearly
         const pad = Math.min(W, H) * 0.14;
-        const proj = geoMercator().fitExtent([[pad, pad], [W - pad, H - pad]], { type: 'FeatureCollection', features: [a, b].map((g) => ({ type: 'Feature', geometry: g, properties: {} })) } as never);
+        const proj = geoMercator().fitExtent([[pad, pad], [W - pad, H - pad]], { type: 'GeometryCollection', geometries: [a, b].map((g) => ((g as { type: string; geometry?: unknown }).type === 'Feature' ? (g as { geometry: unknown }).geometry : g)) } as never);
         const k0 = proj.scale();
         // never zoom so far in that the stretch is hidden: show at least a quarter of the world's width
         const minK = W / (2 * Math.PI) * 4;
