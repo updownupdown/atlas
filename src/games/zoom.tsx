@@ -21,8 +21,9 @@ export const ZOOM_POINTS = [100, 70, 45, 25, 10];
 
 /** How wide each view is, in km, from closest to widest. */
 export function zoomViews(it: Item): number[] {
-  const base = it.shape === 'point' || it.set === 'cities' || it.set === 'capitals' ? 60 : Math.max(60, Math.min(700, it.size * 0.8));
-  return [1, 2, 4, 8, 16].map((f) => Math.min(9000, base * f));
+  // the map can't zoom in much closer than about 250 km across on a phone
+  const base = it.shape === 'point' || it.set === 'cities' || it.set === 'capitals' ? 250 : Math.max(250, Math.min(800, it.size * 0.8));
+  return [1, 1.8, 3.2, 6, 11].map((f) => Math.min(9000, Math.round((base * f) / 10) * 10));
 }
 
 /** A box about `w` km across, centred on a point. */
@@ -131,7 +132,7 @@ export function ZoomOut({ cfg, data, exit, again }: GameProps) {
     >
       <Prompt
         small
-        q={r.result ? `View ${view + 1} of 5` : `Which ${noun} is under the crosshair?`}
+        q={r.result ? it.name : `Which ${noun} is under the crosshair?`}
         hint={
           r.result
             ? undefined
