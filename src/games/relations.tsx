@@ -13,6 +13,7 @@ import type { MapHandle, Scene } from '../map/MapView';
 import { GameMap, unionBox } from './mapkit';
 import { pinScore } from './mapgames';
 import { useRound, Summary, byId, type GameProps } from './common';
+import { W } from '../wiki/Wiki';
 
 const mains = (data: AtlasData) => data.countries.filter((c) => c.main);
 const cityLabel = (c: City, data: AtlasData) => `${c.name}, ${byId(data).get(c.country)?.name ?? ''}`;
@@ -161,7 +162,7 @@ export function FurtherNorth({ cfg, data, exit, again }: GameProps) {
           {choices}
           {r.result && (
             <>
-              <Feedback tone={r.result.ok ? 'good' : 'bad'}><b>{w.name}</b> is further {cur.dir}</Feedback>
+              <Feedback tone={r.result.ok ? 'good' : 'bad'}><b><W hint="city">{w.name}</W></b> is further {cur.dir}</Feedback>
               <button className="btn block" onClick={() => { setPicked(null); r.next(); }}>Next <Icon name="next" /></button>
             </>
           )}
@@ -486,7 +487,7 @@ export function NeighbourRing({ cfg, data, exit, again }: GameProps) {
         r.result ? (
           <>
             <Feedback tone={r.result.ok ? 'good' : 'bad'}>
-              {gaveUp ? <>Missing: <b>{cur.neighbours.filter((n) => !found.has(n)).map((n) => ids.get(n)?.name).join(', ')}</b></> : <>All {cur.neighbours.length} neighbours of <b>{cur.name}</b></>}
+              {gaveUp ? <>Missing: <b>{cur.neighbours.filter((n) => !found.has(n)).map((n) => ids.get(n)?.name).join(', ')}</b></> : <>All {cur.neighbours.length} neighbours of <b><W hint="country">{cur.name}</W></b></>}
             </Feedback>
             <button className="btn block" onClick={next}>Next <Icon name="next" /></button>
           </>
@@ -591,7 +592,7 @@ export function Joins({ cfg, data, exit, again }: GameProps) {
         <>
           {r.result && (
             <Feedback tone={r.result.ok ? 'good' : 'bad'}>
-              {cur.kind === 'strait' ? <>The {cur.place.name} joins <b>{listAnd(cur.correct)}</b></> : allOn > cur.correct.length ? <>The {cur.place.name} flows through {allOn} countries, including <b>{listAnd(cur.correct)}</b></> : <>The {cur.place.name} flows through <b>{listAnd(cur.correct)}</b></>}
+              {cur.kind === 'strait' ? <>The <W hint="strait">{cur.place.name}</W> joins <b>{listAnd(cur.correct)}</b></> : allOn > cur.correct.length ? <>The <W hint="river">{cur.place.name}</W> flows through {allOn} countries, including <b>{listAnd(cur.correct)}</b></> : <>The <W hint="river">{cur.place.name}</W> flows through <b>{listAnd(cur.correct)}</b></>}
             </Feedback>
           )}
           <div className="choices" style={{ gridTemplateColumns: '1fr 1fr' }}>

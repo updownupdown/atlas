@@ -359,19 +359,44 @@ export const MapView = forwardRef<MapHandle, Props>(function MapView(
       if (!xy) continue;
       drawPin(ctx, xy[0], xy[1], p);
     }
+    // Labels are placed one by one; each takes the first spot near its point
+    // that doesn't overlap a label already placed (or, failing that, the spot
+    // that overlaps least), so names stay readable at any zoom.
+    const placed: [number, number, number, number][] = [];
+    const overlap = (b: [number, number, number, number]) => {
+      let a = 0;
+      for (const o of placed) {
+        const w = Math.min(b[2], o[2]) - Math.max(b[0], o[0]), h = Math.min(b[3], o[3]) - Math.max(b[1], o[1]);
+        if (w > 0 && h > 0) a += w * h;
+      }
+      return a;
+    };
     for (const l of sc.labels ?? []) {
       if (!visible(l.at)) continue;
       const xy = proj(l.at);
       if (!xy) continue;
-      ctx.font = `600 ${l.size ?? 15}px 'Outfit Variable', Outfit, sans-serif`;
+      const size = l.size ?? 15;
+      ctx.font = `600 ${size}px 'Outfit Variable', Outfit, sans-serif`;
+      const tw = ctx.measureText(l.text).width + 6, th = size + 4;
+      let best: [number, number] = [xy[0], xy[1]], bestA = Infinity;
+      for (const [dx, dy] of LABEL_SPOTS) {
+        const x = xy[0] + dx * (tw / 2 + 4), y = xy[1] + dy * th;
+        const a = overlap([x - tw / 2, y - th / 2, x + tw / 2, y + th / 2]);
+        if (a < bestA) {
+          bestA = a;
+          best = [x, y];
+          if (a === 0) break;
+        }
+      }
+      placed.push([best[0] - tw / 2, best[1] - th / 2, best[0] + tw / 2, best[1] + th / 2]);
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
       ctx.lineWidth = 4;
       ctx.strokeStyle = 'rgba(255,255,255,0.92)';
       ctx.lineJoin = 'round';
-      ctx.strokeText(l.text, xy[0], xy[1]);
+      ctx.strokeText(l.text, best[0], best[1]);
       ctx.fillStyle = l.color ?? '#18222E';
-      ctx.fillText(l.text, xy[0], xy[1]);
+      ctx.fillText(l.text, best[0], best[1]);
     }
   };
 
@@ -721,6 +746,11 @@ function drawRelief(ctx: CanvasRenderingContext2D, shapePath: (l: Iterable<Geo>,
 }
 
 let geoMs = 0;
+/** spots to try for a label, in half-widths across and line heights down */
+const LABEL_SPOTS: [number, number][] = [
+  [0, 0], [0, -1], [0, 1], [1, 0], [-1, 0], [1, -1], [-1, -1], [1, 1], [-1, 1], [0, -2], [0, 2], [2, 0], [-2, 0], [0, -3], [0, 3],
+];
+
 const perfOverlay = typeof location !== 'undefined' && location.search.includes('perf');
 
 function drawPin(ctx: CanvasRenderingContext2D, x: number, y: number, p: Pin) {

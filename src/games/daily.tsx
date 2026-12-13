@@ -12,6 +12,7 @@ import { GameMap, Crosshair } from './mapkit';
 import { Outline, pinScore } from './mapgames';
 import { byId, Ring, type GameProps } from './common';
 import { loadDaily, saveDaily, prettyDate } from '../store/daily';
+import { W } from '../wiki/Wiki';
 
 const ARROWS = ['↑', '↗', '→', '↘', '↓', '↙', '←', '↖'];
 const arrowOf = (deg: number) => ARROWS[Math.round(deg / 45) % 8];
@@ -108,7 +109,7 @@ export function Bearing({ cfg, data, exit, again }: GameProps) {
       footer={
         done ? (
           <EndFooter cfg={cfg} exit={exit} again={again}>
-            <Feedback tone={won ? 'good' : 'bad'}>{won ? <>Found <b>{target.name}</b> in {rows.length}</> : <>It was <b>{target.name}</b></>}</Feedback>
+            <Feedback tone={won ? 'good' : 'bad'}>{won ? <>Found <b><W hint="country">{target.name}</W></b> in {rows.length}</> : <>It was <b><W hint="country">{target.name}</W></b></>}</Feedback>
           </EndFooter>
         ) : loaded ? (
           <>
@@ -202,7 +203,7 @@ export function Warmer({ cfg, data, exit, again }: GameProps) {
       footer={
         won ? (
           <EndFooter cfg={cfg} exit={exit} again={again}>
-            <Feedback tone="good">Found <b>{target.name}</b> in {st.guesses.length} guesses</Feedback>
+            <Feedback tone="good">Found <b><W hint="country">{target.name}</W></b> in {st.guesses.length} guesses</Feedback>
           </EndFooter>
         ) : loaded ? (
           <>
@@ -268,7 +269,7 @@ export function Clues({ cfg, data, exit, again }: GameProps) {
       footer={
         done ? (
           <EndFooter cfg={cfg} exit={exit} again={again}>
-            <Feedback tone={won ? 'good' : 'bad'}>{won ? <>Found <b>{target.name}</b> in {rows.length}</> : <>It was <b>{target.name}</b></>}</Feedback>
+            <Feedback tone={won ? 'good' : 'bad'}>{won ? <>Found <b><W hint="country">{target.name}</W></b> in {rows.length}</> : <>It was <b><W hint="country">{target.name}</W></b></>}</Feedback>
           </EndFooter>
         ) : loaded ? (
           <>
@@ -393,7 +394,7 @@ export function FiveTaps({ cfg, data, exit, again }: GameProps) {
           </EndFooter>
         ) : show && last ? (
           <>
-            <Feedback tone={last.s >= 50 ? 'good' : 'bad'} icon="pin"><span><b>{last.c.name}</b>: {fmtKm(last.d)} off · <b>{last.s}</b> points</span></Feedback>
+            <Feedback tone={last.s >= 50 ? 'good' : 'bad'} icon="pin"><span><b><W hint="city">{last.c.name}</W></b>: {fmtKm(last.d)} off · <b>{last.s}</b> points</span></Feedback>
             <button className="btn block" onClick={() => { setShow(false); const m = tapMap.current; if (m) m.flyTo(m.view().center, 0.95, 700); }}>{i >= 5 ? 'See your score' : <>Next city <Icon name="next" /></>}</button>
           </>
         ) : (

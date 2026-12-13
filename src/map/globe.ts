@@ -495,8 +495,14 @@ export class GlobeFrame {
               best = o;
             }
           }
-          const steps = Math.ceil(bestD / 0.06);
-          for (let j = 1; j < steps; j++) rimPt(run.a1 - (bestD * j) / steps);
+          // A shape smaller than a hemisphere can never wrap more than half
+          // the rim. When one seems to, it is a sliver just over the edge whose
+          // ends came out in the wrong order: close it straight instead of
+          // filling the whole globe.
+          if (poly.big || bestD <= Math.PI) {
+            const steps = Math.ceil(bestD / 0.06);
+            for (let j = 1; j < steps; j++) rimPt(run.a1 - (bestD * j) / steps);
+          }
           if (best === s || used[best]) break;
           at = best;
         }

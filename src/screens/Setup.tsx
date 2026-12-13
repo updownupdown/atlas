@@ -4,7 +4,6 @@ import { setDef, type SetKey } from '../data/sets';
 import { useRoute, go, back } from '../lib/router';
 import { useSettings } from '../store/settings';
 import { Icon } from '../ui/Icon';
-import { Seg } from '../ui/kit';
 import { useData } from '../data/useAtlas';
 import { poolFor } from '../games/common';
 
@@ -15,22 +14,20 @@ export function Setup({ id }: { id: string }) {
   const { q } = useRoute();
   const settings = useSettings();
   const data = useData()!;
-  const saved = JSON.parse(localStorage.getItem('atlas.setup.' + id) || '{}') as { set?: SetKey; n?: number; region?: string };
+  const saved = JSON.parse(localStorage.getItem('atlas.setup.' + id) || '{}') as { set?: SetKey; region?: string };
   const [set, setSet] = useState<SetKey | undefined>(() => {
     const want = (q.get('set') as SetKey) || saved.set;
     return g && want && g.sets.includes(want) ? want : g?.defaultSet;
   });
-  const [n, setN] = useState<number>(() => saved.n ?? g?.defaultN ?? 10);
   const [region, setRegion] = useState<string>(() => q.get('region') ?? saved.region ?? '');
   if (!g) return <div className="page"><div className="empty">That game could not be found.</div></div>;
 
   const showRegions = g.regions && set != null;
   const pool = set ? poolFor(data, { set, territories: settings.territories, region: region || undefined }) : [];
   const start = () => {
-    localStorage.setItem('atlas.setup.' + id, JSON.stringify({ set, n, region }));
+    localStorage.setItem('atlas.setup.' + id, JSON.stringify({ set, region }));
     const p = new URLSearchParams();
     if (set) p.set('set', set);
-    if (g.counts) p.set('n', String(n));
     if (region && showRegions) p.set('region', region);
     go(`game/${id}?${p}`);
   };
@@ -81,13 +78,6 @@ export function Setup({ id }: { id: string }) {
               </button>
             ))}
           </div>
-        </div>
-      )}
-
-      {g.counts && (
-        <div className="section">
-          <h2>How many</h2>
-          <Seg value={n} onChange={setN} options={g.counts.map((c) => ({ v: c, label: c === 0 ? 'All' : String(c) }))} label="How many" />
         </div>
       )}
 

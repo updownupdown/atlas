@@ -54,7 +54,7 @@ export default function GameHost({ id }: { id: string }) {
   const cfg = useMemo(
     () => ({
       set: ((q.get('set') as SetKey) || def?.defaultSet || 'countries') as SetKey,
-      n: Number(q.get('n') ?? def?.defaultN ?? 10),
+      n: def?.defaultN ?? 6,
       territories: settings.territories,
       region: q.get('region') || undefined,
       daily,
@@ -63,7 +63,7 @@ export default function GameHost({ id }: { id: string }) {
     [seed, q.toString()],
   );
   const Comp = COMPONENTS[id];
-  const exit = () => back(daily ? 'daily' : def?.family === 'craft' ? 'craft' : 'play');
+  const exit = () => back(daily ? '' : 'play');
   if (!Comp || !def) return <GameFrame title="Not found" onClose={exit}><div className="empty">That game could not be found.</div></GameFrame>;
   return <Comp key={seed} cfg={cfg} data={data} exit={exit} again={() => setSeed(newSeed())} />;
 }

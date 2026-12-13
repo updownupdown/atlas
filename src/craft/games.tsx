@@ -12,6 +12,7 @@ import { GameMap, Crosshair } from '../games/mapkit';
 import type { MapHandle, Scene } from '../map/MapView';
 import { km, fmtKm } from '../map/geo';
 import { HI, GOOD, BAD } from '../map/scenes';
+import { W } from '../wiki/Wiki';
 import { hills, landform, LANDFORMS, LANDFORM_INFO, grad, profile, dist, bearingDeg, flowPath, sight, type Terrain, type Landform } from './terrain';
 import { fmtM, INK, WATER, type UV } from './draw';
 import { TopoView, ProfileChart, Dial, compassWord, angleDiff } from './view';
@@ -123,7 +124,7 @@ export function CrossSection({ cfg, exit, again }: GameProps) {
           {r.result && (
             <>
               <Feedback tone={r.result.ok ? 'good' : 'bad'}>
-                {r.result.ok ? 'Right.' : `It was profile ${q.answer + 1}.`} Close contours mean steep ground.
+                {r.result.ok ? 'Right.' : `It was profile ${q.answer + 1}.`} Close <W t="Contour line" exact>contours</W> mean steep ground.
               </Feedback>
               <Next last={r.i + 1 >= r.total} onClick={() => { setPicked(null); r.next(); }} />
             </>
@@ -151,6 +152,17 @@ export function CrossSection({ cfg, exit, again }: GameProps) {
 }
 
 /* ------------------------------------------------------------ Lay of the Land */
+
+const LANDFORM_WIKI: Record<Landform, string> = {
+  hill: 'Hill',
+  saddle: 'Saddle (landform)',
+  ridge: 'Ridge',
+  valley: 'Valley',
+  spur: 'Spur (topography)',
+  depression: 'Depression (geology)',
+  plateau: 'Plateau',
+  cliff: 'Cliff',
+};
 
 export function LayOfTheLand({ cfg, exit, again }: GameProps) {
   const [qs] = useState(() => {
@@ -191,7 +203,7 @@ export function LayOfTheLand({ cfg, exit, again }: GameProps) {
           {r.result && (
             <>
               <Feedback tone={r.result.ok ? 'good' : 'bad'}>
-                <b>{info.name}.</b> {info.tip}
+                <b><W t={LANDFORM_WIKI[q.kind]} exact>{info.name}</W>.</b> {info.tip}
               </Feedback>
               <Next last={r.i + 1 >= r.total} onClick={() => { setPicked(null); r.next(); }} />
             </>
@@ -247,7 +259,7 @@ export function Runoff({ cfg, exit, again }: GameProps) {
         r.result ? (
           <>
             <Feedback tone={r.result.ok ? 'good' : 'bad'}>
-              Water runs <b>{compassWord(q.deg)}</b>, straight down the slope and across the contours.
+              Water runs <b>{compassWord(q.deg)}</b>, straight down the slope and across the <W t="Contour line" exact>contours</W>.
             </Feedback>
             <Next last={r.i + 1 >= r.total} onClick={() => { setPicked(null); r.next(); }} />
           </>
@@ -351,7 +363,7 @@ export function InView({ cfg, exit, again }: GameProps) {
           {r.result && (
             <>
               <Feedback tone={r.result.ok ? 'good' : 'bad'}>
-                {q.seen ? <>B is in view, with {Math.round(q.clear)} m to spare at the closest point.</> : <>The ground rises {Math.round(-q.clear)} m above the line of sight and hides B.</>}
+                {q.seen ? <>B is in view, with {Math.round(q.clear)} m to spare at the closest point.</> : <>The ground rises {Math.round(-q.clear)} m above the <W t="Viewshed" exact>line of sight</W> and hides B.</>}
               </Feedback>
               <Next last={r.i + 1 >= r.total} onClick={() => { setPicked(null); r.next(); }} />
             </>
@@ -501,7 +513,7 @@ export function TakeBearing({ cfg, exit, again }: GameProps) {
           {r.result ? (
             <>
               <Feedback tone={r.result.ok ? 'good' : 'bad'}>
-                The bearing is <b>{truth}°</b>, roughly {compassWord(truth)}. You were {angleDiff(val, truth)}° off.
+                The <W t="Bearing (angle)" exact>bearing</W> is <b>{truth}°</b>, roughly {compassWord(truth)}. You were {angleDiff(val, truth)}° off.
               </Feedback>
               <Next last={r.i + 1 >= r.total} onClick={() => { setVal(0); r.next(); }} />
             </>
@@ -592,7 +604,7 @@ export function TrueSize({ cfg, data, exit, again }: GameProps) {
           {r.result && (
             <>
               <Feedback tone={r.result.ok ? 'good' : 'bad'}>
-                <b>{bigger.name}</b> is {fmtArea(bigger.area)}, {smaller.name} {fmtArea(smaller.area)}. Mercator stretches land more the further it is from the equator.
+                <b><W hint="country">{bigger.name}</W></b> is {fmtArea(bigger.area)}, <W hint="country">{smaller.name}</W> {fmtArea(smaller.area)}. <W t="Mercator projection" exact>Mercator</W> stretches land more the further it is from the equator.
               </Feedback>
               <Next last={r.i + 1 >= r.total} onClick={() => { setPicked(null); r.next(); }} />
             </>
@@ -782,14 +794,14 @@ export function Coordinates({ cfg, data, exit, again }: GameProps) {
             </div>
             {r.result && (
               <>
-                <Feedback tone={r.result.ok ? 'good' : 'bad'}>That's <b>{fmtLL(q.at)}</b>, near {q.c.name}.</Feedback>
+                <Feedback tone={r.result.ok ? 'good' : 'bad'}>That's <b>{fmtLL(q.at)}</b>, near <W hint="city">{q.c.name}</W>.</Feedback>
                 <Next last={r.i + 1 >= r.total} onClick={next} />
               </>
             )}
           </>
         ) : r.result ? (
           <>
-            <Feedback tone={r.result.ok ? 'good' : 'bad'}>{r.result.ok ? 'Close.' : 'Not quite.'} {r.result.detail} away. That spot is near {q.c.name}.</Feedback>
+            <Feedback tone={r.result.ok ? 'good' : 'bad'}>{r.result.ok ? 'Close.' : 'Not quite.'} {r.result.detail} away. That spot is near <W hint="city">{q.c.name}</W>.</Feedback>
             <Next last={r.i + 1 >= r.total} onClick={next} />
           </>
         ) : (

@@ -58,6 +58,10 @@ const P: Record<string, string> = {
   profile: 'M2 19h20M2 16l5-7 4 4 4-8 7 11',
   bearing: 'M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zM12 12l4-7M12 6V2',
   grid: 'M3 3h18v18H3zM3 9h18M3 15h18M9 3v18M15 3v18',
+  down: 'm6 9 6 6 6-6',
+  stream: 'M9 2c-4 4 6 6 2 10s5 6 1 10',
+  strait: 'M3 3h5c1.5 4 1.5 14 0 18H3M21 3h-5c-1.5 4-1.5 14 0 18h5',
+  wave: 'M2 8c3 0 3 2 6 2s3-2 6-2 3 2 6 2 2 0 2 0M2 15c3 0 3 2 6 2s3-2 6-2 3 2 6 2',
   scale: 'M2 18h20M4 18v-4M8 18v-2M12 18v-4M16 18v-2M20 18v-4',
 };
 

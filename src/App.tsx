@@ -5,20 +5,17 @@ import { Loading } from './ui/kit';
 import { useData } from './data/useAtlas';
 import { AtlasHome } from './screens/AtlasHome';
 import { Play } from './screens/Play';
-import { Daily } from './screens/Daily';
-import { Craft } from './screens/Craft';
 import { Settings } from './screens/Settings';
 import { Setup } from './screens/Setup';
 import { useUpdateReady, applyUpdate } from './pwa';
 import { CrashGuard } from './ui/Crash';
+import { WikiHost } from './wiki/Wiki';
 
 const GameHost = lazy(() => import('./screens/GameHost'));
 
 const TABS: { key: string; label: string; icon: IconName }[] = [
   { key: '', label: 'Atlas', icon: 'globe' },
   { key: 'play', label: 'Play', icon: 'play' },
-  { key: 'daily', label: 'Daily', icon: 'daily' },
-  { key: 'craft', label: 'Craft', icon: 'craft' },
 ];
 
 export function App() {
@@ -26,14 +23,13 @@ export function App() {
   const data = useData();
   const updateReady = useUpdateReady();
   const top = path[0] ?? '';
-  const isTab = TABS.some((t) => t.key === top);
-  const tab = isTab ? top : top === 'setup' || top === 'game' ? 'play' : '';
+  const isTab = TABS.some((t) => t.key === top) || top === 'daily' || top === 'craft';
+  const tab = top === 'play' || top === 'craft' || top === 'setup' || top === 'game' ? 'play' : '';
 
   let body;
   if (!data) body = <Loading />;
   else if (top === 'play') body = <Play />;
-  else if (top === 'daily') body = <Daily />;
-  else if (top === 'craft') body = <Craft />;
+  else if (top === 'craft') body = <Play />;
   else if (top === 'settings') body = <Settings />;
   else if (top === 'setup') body = <Setup id={path[1]} />;
   else if (top === 'game') body = null;
@@ -61,6 +57,7 @@ export function App() {
           </Suspense>
         </CrashGuard>
       )}
+      <WikiHost />
       {updateReady && top !== 'game' && (
         <div className="toast" role="status">
           <Icon name="sparkle" />

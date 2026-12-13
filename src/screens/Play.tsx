@@ -63,7 +63,7 @@ export function Play() {
                 <GameRow key={g.id} g={g} onClick={g.daily ? () => go(`game/${g.id}?practice=1`) : undefined} />
               ))}
           </div>
-          {f.key === 'daily' && <p className="muted small" style={{ margin: 0 }}>From here these are practice rounds. Today's shared puzzles are on the Daily tab.</p>}
+          {f.key === 'daily' && <p className="muted small" style={{ margin: 0 }}>From here these are practice rounds. Today's shared puzzles are on the Atlas page.</p>}
         </div>
       ))}
       {shown.length === 0 && <div className="empty">No games match “{q}”</div>}

@@ -39,6 +39,8 @@ describe('globe fill', () => {
       const N = 140;
       const views: [[number, number], number][] = [];
       for (const c of [[0, 0], [-40, 20], [100, 60], [-150, -40], [20, -75], [170, 80], [60, -20], [-80, -55], [135, 5]] as [number, number][]) views.push([c, 60]);
+      // a small country just behind the rim, which once filled the whole globe
+      views.push([[-79.4, -38.6], 64]);
       // zoomed in, so the rim is off screen
       for (const c of [[-30, 10], [150, -50], [0, 89], [-170, 30]] as [number, number][]) views.push([c, 400]);
       for (const [center, r] of views) {

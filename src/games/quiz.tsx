@@ -13,6 +13,8 @@ import { merge, highlight, GOOD, BAD, HI } from '../map/scenes';
 import type { MapHandle } from '../map/MapView';
 import { GameMap, itemBox, poolScene, resolveTap, unionBox, REGION_BOX } from './mapkit';
 import { poolFor, roundItems, useRound, Summary, itemRegion, type GameProps, type Result } from './common';
+import { W } from '../wiki/Wiki';
+import { hintFor } from '../wiki/wiki';
 
 const NOUN: Record<string, string> = {
   countries: 'country', capitals: 'capital', flags: 'country', provinces: 'province or state', seas: 'sea', straits: 'strait', lakes: 'lake', rivers: 'river', ranges: 'mountain range', islands: 'island or peninsula', deserts: 'desert or plain', cities: 'city',
@@ -182,7 +184,7 @@ export function FindIt({ cfg, data, exit, again }: GameProps) {
         r.result ? (
           <>
             <Feedback tone={r.result.ok ? 'good' : 'bad'}>
-              {r.result.ok ? <>That's <b>{q.name}</b></> : <><b>{q.name}</b> is shown in orange{tapped ? <>. You tapped {tapped.name}</> : null}</>}
+              {r.result.ok ? <>That's <b><W hint={hintFor(q.set)}>{q.name}</W></b></> : <><b><W hint={hintFor(q.set)}>{q.name}</W></b> is shown in orange{tapped ? <>. You tapped {tapped.name}</> : null}</>}
             </Feedback>
             {!r.result.ok && <button className="btn block" onClick={advance}>Next <Icon name="next" /></button>}
           </>
@@ -290,7 +292,7 @@ export function FlagCall({ cfg, data, exit, again }: GameProps) {
       footer={
         r.result ? (
           <>
-            <Feedback tone={r.result.ok ? 'good' : 'bad'}>{r.result.ok ? <>Yes, <b>{q.name}</b></> : <>This is the flag of <b>{theName(q.name)}</b></>}</Feedback>
+            <Feedback tone={r.result.ok ? 'good' : 'bad'}>{r.result.ok ? <>Yes, <b><W hint="country">{q.name}</W></b></> : <>This is the flag of <b><W t={q.name} hint="country">{theName(q.name)}</W></b></>}</Feedback>
             <button className="btn block" onClick={r.next}>Next <Icon name="next" /></button>
           </>
         ) : (
@@ -342,7 +344,7 @@ export function CapitalCall({ cfg, data, exit, again }: GameProps) {
       footer={
         r.result ? (
           <>
-            <Feedback tone={r.result.ok ? 'good' : 'bad'}>{r.result.ok ? <>Yes, <b>{q.name}</b></> : <>The capital is <b>{q.name}</b></>}</Feedback>
+            <Feedback tone={r.result.ok ? 'good' : 'bad'}>{r.result.ok ? <>Yes, <b><W hint="city">{q.name}</W></b></> : <>The capital is <b><W hint="city">{q.name}</W></b></>}</Feedback>
             <button className="btn block" onClick={r.next}>Next <Icon name="next" /></button>
           </>
         ) : (

@@ -23,6 +23,25 @@ export function GameFrame({
 }) {
   const game = useRef<HTMLDivElement>(null);
   const bar = useRef<HTMLDivElement>(null);
+  const foot = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    // The footer floats over the bottom of the stage. The stage keeps room for
+    // the footer as it is while a question is open; when an answer and Next
+    // appear, the footer grows over the map instead of pushing the map up.
+    const f = foot.current, g = game.current;
+    if (!g) return;
+    if (!f) {
+      g.style.removeProperty('--ft-h');
+      return;
+    }
+    const set = () => {
+      if (!f.querySelector('.feedback') || !g.style.getPropertyValue('--ft-h')) g.style.setProperty('--ft-h', f.offsetHeight + 'px');
+    };
+    set();
+    const ro = new ResizeObserver(set);
+    ro.observe(f);
+    return () => ro.disconnect();
+  }, [!!footer]);
   useEffect(() => {
     // The bar floats over the stage as frosted glass; the stage starts below it.
     const b = bar.current, g = game.current;
@@ -53,7 +72,7 @@ export function GameFrame({
         )}
       </div>
       <div className={'stage' + (fixed ? ' fixed' : '')}>{children}</div>
-      {footer && <div className="footer">{footer}</div>}
+      {footer && <div className="footer" ref={foot}>{footer}</div>}
     </div>
   );
 }

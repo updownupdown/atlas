@@ -15,6 +15,8 @@ import { merge, highlight, GOOD, BAD, HI, alpha } from '../map/scenes';
 import type { MapHandle } from '../map/MapView';
 import { GameMap, itemBox, pointGeo, unionBox, REGION_BOX } from './mapkit';
 import { poolFor, roundItems, useRound, Summary, type GameProps, type Result } from './common';
+import { W } from '../wiki/Wiki';
+import { hintFor } from '../wiki/wiki';
 
 /* ------------------------------------------------------------ Pin Drop */
 
@@ -144,7 +146,7 @@ export function TracePick({ cfg, data, exit, again }: GameProps) {
       footer={
         r.result ? (
           <>
-            <Feedback tone={r.result.ok ? 'good' : 'bad'}>{r.result.ok ? <>Yes, that's the <b>{q.name}</b></> : <>The <b>{q.name}</b> is shown in green</>}</Feedback>
+            <Feedback tone={r.result.ok ? 'good' : 'bad'}>{r.result.ok ? <>Yes, that's the <b><W hint={hintFor(cfg.set)}>{q.name}</W></b></> : <>The <b><W hint={hintFor(cfg.set)}>{q.name}</W></b> is shown in green</>}</Feedback>
             <button className="btn block" onClick={() => { setPicked(null); r.next(); }}>Next <Icon name="next" /></button>
           </>
         ) : (
@@ -192,7 +194,7 @@ export function BareEarth({ cfg, data, exit, again }: GameProps) {
       footer={
         r.result ? (
           <>
-            <Feedback tone={r.result.ok ? 'good' : 'bad'}>{r.result.ok ? <>Yes, <b>{it.name}</b></> : <>This is <b>{it.name}</b></>}</Feedback>
+            <Feedback tone={r.result.ok ? 'good' : 'bad'}>{r.result.ok ? <>Yes, <b><W hint={hintFor(cfg.set)}>{it.name}</W></b></> : <>This is <b><W hint={hintFor(cfg.set)}>{it.name}</W></b></>}</Feedback>
             <button className="btn block" onClick={() => { setHintK(0); setBad(''); r.next(); }}>Next <Icon name="next" /></button>
           </>
         ) : s.answers === 'choices' ? (
