@@ -21,7 +21,9 @@ function closeSettings() {
 /** Rendered once by the app; shows Settings as a modal when it's opened. */
 export function SettingsHost() {
   const isOpen = useSyncExternalStore((f) => (subs.add(f), () => subs.delete(f)), () => open);
-  return isOpen ? <Settings onClose={closeSettings} /> : null;
+  // Wait for the atlas data, since the sources list comes from it.
+  const data = useData();
+  return isOpen && data ? <Settings onClose={closeSettings} /> : null;
 }
 
 function Settings({ onClose }: { onClose: () => void }) {
