@@ -354,18 +354,40 @@ for (layer, name, kind), gl in sorted(rg.items()):
 
 # rivers: merge segments by name, keep the long ones
 rivers = load('ne_10m_rivers_lake_centerlines.geojson')
+# Natural Earth names some rivers differently along their course
+RIVER_SAME = {'Ertis': 'Irtysh'}
+# English names people know, with the source names kept as accepted answers
+RIVER_NAME = {'Amazonas': ('Amazon', ['Amazonas']), 'Huang': ('Yellow River', ['Huang He', 'Huang']), 'Negro': ('Rio Negro', ['Negro'])}
 rv = defaultdict(list)
+extra = defaultdict(list)
 for f in rivers:
     p = f['properties']
-    if p['featurecla'] != 'River' or p['scalerank'] > 3:
+    if p['featurecla'] not in ('River', 'Lake Centerline'):
         continue
     n = p['name_en'] or p['name']
-    if n:
+    if not n:
+        continue
+    n = RIVER_SAME.get(n, n)
+    if p['featurecla'] == 'River' and p['scalerank'] <= 3:
         rv[n].append(shape(f['geometry']))
+    else:
+        extra[n].append(shape(f['geometry']))
 for n, gl in sorted(rv.items()):
     g = unary_union(gl)
+    # Add the river's minor sections (headwaters, stretches through reservoirs)
+    # when they join up with it. Same-named rivers elsewhere stay out.
+    pending = list(extra.get(n, []))
+    grew = True
+    while pending and grew:
+        grew = False
+        for q in list(pending):
+            if q.distance(g) < 0.05:
+                g = unary_union([g, q])
+                pending.remove(q)
+                grew = True
     if line_length_km(g) >= 1400:
-        add('rivers', 'rivers', n, g, 'River')
+        shown, alt = RIVER_NAME.get(n, (n, None))
+        add('rivers', 'rivers', shown, g, 'River', alt=alt)
 
 lakes = load('ne_10m_lakes.geojson')
 lk = defaultdict(list)
