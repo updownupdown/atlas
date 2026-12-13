@@ -1,4 +1,4 @@
-import { Component, Suspense, lazy, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { Component, Suspense, lazy, useEffect, useLayoutEffect, useMemo, useRef, useState, createContext, useContext, type ReactNode } from 'react';
 import { drawTopo, type TopoOverlay, type UV } from './draw';
 import type { Terrain } from './terrain';
 import { Icon } from '../ui/Icon';
@@ -41,6 +41,9 @@ class Guard3D extends Component<{ onFail: () => void; children: ReactNode }, { f
   }
 }
 
+/** False when the player chose contour lines without hill shading. */
+export const ShadeCtx = createContext(true);
+
 export function TopoView({
   t,
   overlay,
@@ -73,6 +76,8 @@ export function TopoView({
   useEffect(() => {
     if (!allow3D) setThree(false);
   }, [allow3D]);
+  const shade = useContext(ShadeCtx);
+  if (!shade && overlay.shade !== false) overlay = { ...overlay, shade: false };
   const key = JSON.stringify(overlay);
   useEffect(() => {
     if (!size || three || !cv.current) return;

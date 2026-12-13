@@ -12,6 +12,8 @@ export interface GameConfig {
   n: number;
   territories: boolean;
   region?: string;
+  /** how rounds are made, from the setup screen's choice */
+  mode?: string;
   /** YYYY-MM-DD for the shared daily puzzle */
   daily?: string;
   seed: string;

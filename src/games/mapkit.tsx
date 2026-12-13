@@ -152,12 +152,9 @@ export function poolScene(pool: Item[], data: AtlasData, colourOf: (it: Item) =>
 export function Crosshair() {
   return (
     <div className="crosshair" aria-hidden="true">
-      <svg viewBox="0 0 44 44" width="44" height="44">
-        <circle cx="22" cy="22" r="8" fill="none" stroke="#fff" strokeWidth="3" strokeOpacity="0.85" />
-        <circle cx="22" cy="22" r="8" fill="none" stroke="#D9732B" strokeWidth="1.5" />
-        <path d="M22 3v10M22 31v10M3 22h10M31 22h10" stroke="#fff" strokeWidth="3" strokeOpacity="0.85" strokeLinecap="round" />
-        <path d="M22 3v10M22 31v10M3 22h10M31 22h10" stroke="#18222E" strokeWidth="1.25" strokeLinecap="round" />
-        <circle cx="22" cy="22" r="1.6" fill="#D9732B" />
+      <svg viewBox="0 0 40 40" width="40" height="40">
+        <path d="M20 4v11M20 25v11M4 20h11M25 20h11" stroke="#fff" strokeWidth="3" strokeOpacity="0.9" strokeLinecap="round" />
+        <path d="M20 4v11M20 25v11M4 20h11M25 20h11" stroke="#18222E" strokeWidth="1.25" strokeLinecap="round" />
       </svg>
     </div>
   );

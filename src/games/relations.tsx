@@ -16,6 +16,9 @@ import { pinScore } from './mapgames';
 import { useRound, Summary, byId, type GameProps } from './common';
 import { W } from '../wiki/Wiki';
 
+/** Cities and countries in the chosen region, or everywhere. */
+const inRegion = (data: AtlasData, region: string | undefined) => (country: string) => !region || byId(data).get(country)?.region === region;
+
 const mains = (data: AtlasData) => data.countries.filter((c) => c.main);
 const cityLabel = (c: City, data: AtlasData) => `${c.name}, ${byId(data).get(c.country)?.name ?? ''}`;
 
@@ -24,10 +27,14 @@ const cityLabel = (c: City, data: AtlasData) => `${c.name}, ${byId(data).get(c.c
 export function AnchorPin({ cfg, data, exit, again }: GameProps) {
   const [round] = useState(() => {
     const rand = seeded(cfg.seed);
-    const bigs = data.cities.filter((c) => c.big);
-    for (let tries = 0; tries < 50; tries++) {
-      const anchor = pick(bigs, rand);
-      const near = data.cities.filter((c) => c !== anchor && c.country !== anchor.country && km(c.at, anchor.at) > 400 && km(c.at, anchor.at) < 4200);
+    const ok = inRegion(data, cfg.region);
+    const [lo, hi] = cfg.mode === 'near' ? [250, 2000] : cfg.mode === 'far' ? [1500, 8000] : [400, 4200];
+    const bigs = data.cities.filter((c) => c.big && ok(c.country));
+    for (let tries = 0; tries < 100; tries++) {
+      const anchor = pick(bigs.length ? bigs : data.cities.filter((c) => c.big), rand);
+      // keep the other cities in the region too, unless there are too few
+      const strict = tries < 60 && !!cfg.region;
+      const near = data.cities.filter((c) => c !== anchor && c.country !== anchor.country && (!strict || ok(c.country)) && km(c.at, anchor.at) > lo && km(c.at, anchor.at) < hi);
       if (near.length >= cfg.n) {
         const targets = sample(near, cfg.n, rand);
         const far = Math.max(...targets.map((t) => km(t.at, anchor.at)));
@@ -92,13 +99,15 @@ type Dir = 'north' | 'south' | 'east' | 'west';
 export function FurtherNorth({ cfg, data, exit, again }: GameProps) {
   const [qs] = useState(() => {
     const rand = seeded(cfg.seed);
-    const pool = data.cities.filter((c) => c.big || c.capital);
+    const ok = inRegion(data, cfg.region);
+    const pool = data.cities.filter((c) => (c.big || c.capital) && ok(c.country));
+    const dirs: Dir[] = cfg.mode === 'ns' ? ['north', 'south'] : cfg.mode === 'ew' ? ['east', 'west'] : ['north', 'north', 'south', 'east', 'west'];
     const out: { a: City; b: City; dir: Dir; opts: City[] }[] = [];
     let guard = 0;
     while (out.length < cfg.n && guard++ < 5000) {
       const a = pick(pool, rand), b = pick(pool, rand);
       if (a === b || a.country === b.country) continue;
-      const dir = pick<Dir>(['north', 'north', 'south', 'east', 'west'], rand);
+      const dir = pick<Dir>(dirs, rand);
       const dLat = Math.abs(a.at[1] - b.at[1]), dLon = Math.abs(a.at[0] - b.at[0]);
       if (dir === 'north' || dir === 'south') {
         if (dLat < 0.8 || dLat > 12) continue;
@@ -217,7 +226,8 @@ function boxOf(g: { geometry: unknown }) {
 
 interface LineQ { a: City; b: City; path: LonLat[]; crossed: string[]; answer: string; opts: string[] }
 
-export function makeLineQs(data: AtlasData, shapes: Shapes, n: number, rand: Rand): LineQ[] {
+export function makeLineQs(data: AtlasData, shapes: Shapes, n: number, rand: Rand, mode?: string): LineQ[] {
+  const [lo, hi] = mode === 'short' ? [1500, 4000] : [2500, 9000];
   const bigs = data.cities.filter((c) => c.big);
   const ids = byId(data);
   const out: LineQ[] = [];
@@ -225,7 +235,7 @@ export function makeLineQs(data: AtlasData, shapes: Shapes, n: number, rand: Ran
   while (out.length < n && guard++ < 400) {
     const a = pick(bigs, rand), b = pick(bigs, rand);
     const d = km(a.at, b.at);
-    if (a.country === b.country || d < 2500 || d > 9000) continue;
+    if (a.country === b.country || d < lo || d > hi) continue;
     const path = arc(a.at, b.at, Math.round(d / 25));
     const seq: string[] = [];
     for (const p of path) {
@@ -250,7 +260,7 @@ export function makeLineQs(data: AtlasData, shapes: Shapes, n: number, rand: Ran
 
 export function StraightLine({ cfg, data, exit, again }: GameProps) {
   const shapes = useShapes();
-  const qs = useMemo(() => (shapes ? makeLineQs(data, shapes, cfg.n, seeded(cfg.seed)) : null), [shapes]);
+  const qs = useMemo(() => (shapes ? makeLineQs(data, shapes, cfg.n, seeded(cfg.seed), cfg.mode) : null), [shapes]);
   if (!qs) return <GameFrame title="Straight Line" onClose={exit}><div className="center" style={{ flex: 1 }}><div className="spin" /></div></GameFrame>;
   return <StraightLineRound qs={qs} data={data} exit={exit} again={again} />;
 }
@@ -338,11 +348,12 @@ export function BorderRun({ cfg, data, exit, again }: GameProps) {
     const rand = seeded(cfg.seed);
     const ms = mains(data).filter((c) => c.neighbours.length);
     const out: { a: Country; b: Country; best: string[] }[] = [];
+    const [lo, hi] = cfg.mode === 'short' ? [3, 4] : cfg.mode === 'long' ? [6, 8] : [4, 6];
     let guard = 0;
     while (out.length < cfg.n && guard++ < 3000) {
       const a = pick(ms, rand), b = pick(ms, rand);
       const best = bfs(a.id, b.id, graph);
-      if (best && best.length >= 4 && best.length <= 6) out.push({ a, b, best });
+      if (best && best.length >= lo && best.length <= hi) out.push({ a, b, best });
     }
     return out;
   });
@@ -435,7 +446,10 @@ export function BorderRun({ cfg, data, exit, again }: GameProps) {
 export function NeighbourRing({ cfg, data, exit, again }: GameProps) {
   const [qs] = useState(() => {
     const rand = seeded(cfg.seed);
-    const ms = mains(data).filter((c) => c.neighbours.length >= 2 && c.neighbours.length <= 9);
+    const [lo, hi] = cfg.mode === 'few' ? [2, 4] : cfg.mode === 'many' ? [5, 16] : [2, 9];
+    const ok = inRegion(data, cfg.region);
+    let ms = mains(data).filter((c) => c.neighbours.length >= lo && c.neighbours.length <= hi);
+    if (ms.filter((c) => ok(c.id)).length >= 3) ms = ms.filter((c) => ok(c.id));
     return sample(ms, cfg.n, rand);
   });
   const r = useRound(qs);
@@ -525,7 +539,7 @@ export function NeighbourRing({ cfg, data, exit, again }: GameProps) {
 
 interface JoinQ { kind: 'strait' | 'river'; place: Place; correct: string[]; opts: string[] }
 
-export function makeJoinQs(data: AtlasData, n: number, rand: Rand): JoinQ[] {
+export function makeJoinQs(data: AtlasData, n: number, rand: Rand, mode?: string): JoinQ[] {
   const waters = [...(data.layers.oceans ?? []), ...(data.layers.seas ?? [])];
   const ids = byId(data);
   const straits = (data.layers.straits ?? []).filter((s) => (s.joins?.length ?? 0) === 2);
@@ -548,11 +562,12 @@ export function makeJoinQs(data: AtlasData, n: number, rand: Rand): JoinQ[] {
     const extra = sample(ring, Math.max(2, 6 - correct.length - 0), rand).slice(0, 6 - correct.length);
     qs.push({ kind: 'river', place: rv, correct: correct.map((c) => ids.get(c)!.name), opts: shuffle([...correct, ...extra].map((c) => ids.get(c)!.name), rand) });
   }
-  return sample(qs, n, rand);
+  const kind = mode === 'straits' ? 'strait' : mode === 'rivers' ? 'river' : null;
+  return sample(kind ? qs.filter((q) => q.kind === kind) : qs, n, rand);
 }
 
 export function Joins({ cfg, data, exit, again }: GameProps) {
-  const [qs] = useState(() => makeJoinQs(data, cfg.n, seeded(cfg.seed)));
+  const [qs] = useState(() => makeJoinQs(data, cfg.n, seeded(cfg.seed), cfg.mode));
   const r = useRound(qs);
   const [sel, setSel] = useState<Set<string>>(new Set());
   const q = r.q;
@@ -641,15 +656,18 @@ export function Joins({ cfg, data, exit, again }: GameProps) {
 type Sort = 'pop' | 'area' | 'lat';
 interface LineUpQ { by: Sort; things: { id: string; name: string; sub: string; v: number; at: LonLat }[] }
 
-export function makeLineUpQs(data: AtlasData, n: number, rand: Rand): LineUpQ[] {
+export function makeLineUpQs(data: AtlasData, n: number, rand: Rand, mode?: string, region?: string): LineUpQ[] {
   const out: LineUpQ[] = [];
-  const ms = mains(data);
+  const ok = inRegion(data, region);
+  const ms = mains(data).filter((c) => ok(c.id));
+  const cities = data.cities.filter((c) => (c.big || c.capital) && ok(c.country));
+  const sorts: Sort[] = mode === 'pop' || mode === 'area' || mode === 'lat' ? [mode] : ['pop', 'area', 'lat'];
   let guard = 0;
   while (out.length < n && guard++ < 2000) {
-    const by = pick<Sort>(['pop', 'area', 'lat'], rand);
+    const by = pick<Sort>(sorts, rand);
     let things: LineUpQ['things'];
     if (by === 'lat') {
-      const cs = sample(data.cities.filter((c) => c.big || c.capital), 4, rand);
+      const cs = sample(cities, 4, rand);
       things = cs.map((c) => ({ id: c.id, name: c.name, sub: byId(data).get(c.country)?.name ?? '', v: c.at[1], at: c.at }));
       const vs = things.map((t) => t.v).sort((a, b) => a - b);
       if (vs.some((v, i) => i && v - vs[i - 1] < 2)) continue;
@@ -667,7 +685,7 @@ export function makeLineUpQs(data: AtlasData, n: number, rand: Rand): LineUpQ[] 
 const SORT_Q: Record<Sort, string> = { pop: 'Most people to fewest', area: 'Largest to smallest', lat: 'North to south' };
 
 export function LineUp({ cfg, data, exit, again }: GameProps) {
-  const [qs] = useState(() => makeLineUpQs(data, cfg.n, seeded(cfg.seed)));
+  const [qs] = useState(() => makeLineUpQs(data, cfg.n, seeded(cfg.seed), cfg.mode, cfg.region));
   const r = useRound(qs);
   const [order, setOrder] = useState<LineUpQ['things'] | null>(null);
   const q = r.q;

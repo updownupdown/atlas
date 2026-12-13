@@ -7,7 +7,7 @@ import { counts, mastery, useProgressVersion } from '../store/progress';
 import { setSettings, useSettings } from '../store/settings';
 import { Icon } from '../ui/Icon';
 import { SET_ICON } from '../ui/setIcons';
-import { Flag, MasteryBar, Sheet, Modal } from '../ui/kit';
+import { Flag, MasteryBar, Modal } from '../ui/kit';
 import { go } from '../lib/router';
 import { openSettings } from './Settings';
 import { distToShape, fmtKm, fmtNum } from '../map/geo';
@@ -82,47 +82,33 @@ export function AtlasHome() {
     <div className="atlaspage">
       <MapView ref={map} scene={scene} projection={settings.view} onTap={onTap} center={[10, 28]} zoom={settings.view === 'flat' ? 1 : 0.95} ariaLabel={`World map showing ${setDef(layer).label}`} />
       <div className="atlastop">
-        <button className="layerbtn" onClick={() => setPicking(true)} aria-haspopup="dialog">
-          <Icon name={SET_ICON[layer]} size={20} />
-          <span>{setDef(layer).label}</span>
-          <Icon name="down" size={18} />
+        <button className="layercard" onClick={() => setPicking(true)} aria-haspopup="dialog" aria-label={`Showing ${setDef(layer).label}, ${knownish} of ${list.length} known. Change`}>
+          <span className="lc-top">
+            <Icon name={SET_ICON[layer]} size={20} />
+            <span className="grow">{setDef(layer).label}</span>
+            <Icon name="down" size={18} />
+          </span>
+          <span className="lc-count num">{knownish} of {list.length} known</span>
+          <MasteryBar c={c} total={list.length} />
         </button>
-        <button className="iconbtn glassbtn" aria-label="Settings" onClick={openSettings}>
-          <Icon name="sliders" />
-        </button>
-      </div>
-      <div className="mapctl">
-        <button className="iconbtn glassbtn" aria-label={settings.view === 'globe' ? 'Show flat map' : 'Show globe'} onClick={() => setSettings({ view: settings.view === 'globe' ? 'flat' : 'globe' })}>
-          <Icon name={settings.view === 'globe' ? 'map' : 'globe'} />
-        </button>
-        <button className="iconbtn glassbtn" aria-label="Zoom in" onClick={() => { const vw = map.current!.view(); map.current!.flyTo(vw.center, vw.zoom * 1.8, 350); }}>
-          <Icon name="plus" />
-        </button>
-        <button className="iconbtn glassbtn" aria-label="Zoom out" onClick={() => { const vw = map.current!.view(); map.current!.flyTo(vw.center, vw.zoom / 1.8, 350); }}>
-          <Icon name="minus" />
-        </button>
-      </div>
-      <div className="atlasdock">
-        <div className="row">
-          <div className="grow">
-            <div style={{ fontSize: 18, fontWeight: 600 }} className="num">
-              {knownish} of {list.length} {setDef(layer).label.toLowerCase()} known
-            </div>
-            <div className="legendrow">
-              <span><i style={{ background: 'var(--m-learning)' }} />Learning</span>
-              <span><i style={{ background: 'var(--m-known)' }} />Known</span>
-              <span><i style={{ background: 'var(--m-mastered)' }} />Mastered</span>
-            </div>
-          </div>
-          <button className="btn small" onClick={() => go(`setup/${layer === 'flags' ? 'flag-call' : layer === 'capitals' ? 'capital-call' : 'find-it'}?set=${layer}`)}>
-            <Icon name="play" size={20} /> Play
+        <div className="atlasside">
+          <button className="iconbtn glassbtn" aria-label="Settings" onClick={openSettings}>
+            <Icon name="sliders" />
+          </button>
+          <button className="iconbtn glassbtn" aria-label={settings.view === 'globe' ? 'Show flat map' : 'Show globe'} onClick={() => setSettings({ view: settings.view === 'globe' ? 'flat' : 'globe' })}>
+            <Icon name={settings.view === 'globe' ? 'map' : 'globe'} />
+          </button>
+          <button className="iconbtn glassbtn" aria-label="Zoom in" onClick={() => { const vw = map.current!.view(); map.current!.flyTo(vw.center, vw.zoom * 1.8, 350); }}>
+            <Icon name="plus" />
+          </button>
+          <button className="iconbtn glassbtn" aria-label="Zoom out" onClick={() => { const vw = map.current!.view(); map.current!.flyTo(vw.center, vw.zoom / 1.8, 350); }}>
+            <Icon name="minus" />
           </button>
         </div>
-        <MasteryBar c={c} total={list.length} />
       </div>
 
       {picking && <LayerSheet data={data} territories={settings.territories} current={layer} onPick={(k) => { pick(k); setPicking(false); }} onClose={() => setPicking(false)} v={v} />}
-      {sel && <FeatureSheet it={sel} data={data} onClose={() => setSel(null)} />}
+      {sel && <FeatureCard key={sel.key} it={sel} data={data} onClose={() => setSel(null)} />}
     </div>
   );
 }
@@ -132,6 +118,11 @@ function LayerSheet({ data, territories, current, onPick, onClose, v }: { data: 
   const groups = ['Human', 'Physical', 'Regional'] as const;
   return (
     <Modal title="Show on the map" onClose={onClose}>
+      <div className="legendrow" style={{ marginBottom: 14 }}>
+        <span><i style={{ background: 'var(--m-learning)' }} />Learning</span>
+        <span><i style={{ background: 'var(--m-known)' }} />Known</span>
+        <span><i style={{ background: 'var(--m-mastered)' }} />Mastered</span>
+      </div>
       {groups.map((g) => (
         <div className="layergroup" key={g}>
           <h2>{g === 'Human' ? 'Countries and cities' : g === 'Physical' ? 'Land and water' : 'Provinces and states'}</h2>
@@ -160,11 +151,14 @@ function LayerSheet({ data, territories, current, onPick, onClose, v }: { data: 
           </div>
         </div>
       ))}
+      <button className="btn block" style={{ marginTop: 8 }} onClick={() => go(`setup/${current === 'flags' ? 'flag-call' : current === 'capitals' ? 'capital-call' : 'find-it'}?set=${current}`)}>
+        <Icon name="play" size={20} /> Practise {setDef(current).label.toLowerCase()}
+      </button>
     </Modal>
   );
 }
 
-function FeatureSheet({ it, data, onClose }: { it: Item; data: AtlasData; onClose: () => void }) {
+function FeatureCard({ it, data, onClose }: { it: Item; data: AtlasData; onClose: () => void }) {
   const c = it.country;
   const ids = byId(data);
   const tags = c
@@ -172,9 +166,9 @@ function FeatureSheet({ it, data, onClose }: { it: Item; data: AtlasData; onClos
     : [{ s: it.set, m: mastery(it.key) }];
   const region = itemRegion(data, it);
   return (
-    <Sheet onClose={onClose}>
+    <div className="featurecard" role="region" aria-label={c ? c.name : it.name}>
       <div className="row" style={{ alignItems: 'flex-start' }}>
-        {c && <Flag iso2={c.iso2} width={72} alt={`Flag of ${c.name}`} />}
+        {c && <Flag iso2={c.iso2} width={56} alt={`Flag of ${c.name}`} />}
         <div className="grow">
           <div className="title">{c ? <W hint="country">{c.name}</W> : <W hint={hintFor(it.set)}>{it.name}</W>}</div>
           <div className="muted">{c ? (c.official !== c.name ? c.official : c.subregion) : `${it.kind}${region ? ' · ' + region : ''}`}</div>
@@ -183,7 +177,7 @@ function FeatureSheet({ it, data, onClose }: { it: Item; data: AtlasData; onClos
           <Icon name="close" />
         </button>
       </div>
-      <div className="pills" style={{ marginTop: 14 }}>
+      <div className="pills" style={{ marginTop: 10 }}>
         {tags.map((t) => (
           <span key={t.s} className={'tag ' + (t.m === 'unseen' ? '' : t.m === 'learning' ? 'soft' : 'good')}>
             {setDef(t.s).label}: {STATE_LABEL[t.m]}
@@ -196,16 +190,6 @@ function FeatureSheet({ it, data, onClose }: { it: Item; data: AtlasData; onClos
           <div className="stat"><span>People</span><b>{fmtNum(c.pop)}</b></div>
           <div className="stat"><span>Area</span><b>{fmtNum(c.area)} km²</b></div>
           <div className="stat"><span>Region</span><b>{c.subregion || c.region}</b></div>
-          {c.neighbours.length > 0 && (
-            <div style={{ gridColumn: '1 / -1' }}>
-              <div className="eyebrow" style={{ marginBottom: 6 }}>Neighbours</div>
-              <div className="pills">
-                {c.neighbours.map((n) => (
-                  <span className="tag" key={n}>{ids.get(n)?.name ?? n}</span>
-                ))}
-              </div>
-            </div>
-          )}
           {c.landlocked && <div className="muted" style={{ gridColumn: '1 / -1' }}>Landlocked</div>}
         </div>
       ) : (
@@ -224,14 +208,14 @@ function FeatureSheet({ it, data, onClose }: { it: Item; data: AtlasData; onClos
           )}
         </div>
       )}
-      <div className="row" style={{ marginTop: 16, gap: 10 }}>
-        <button className="btn soft" style={{ flex: 1 }} onClick={() => (c ? openWiki(c.name, 'country') : openWiki(it.name, hintFor(it.set)))}>
+      <div className="row" style={{ marginTop: 12, gap: 10 }}>
+        <button className="btn soft small" style={{ flex: 1 }} onClick={() => (c ? openWiki(c.name, 'country') : openWiki(it.name, hintFor(it.set)))}>
           <Icon name="info" /> About
         </button>
-        <button className="btn" style={{ flex: 1.4 }} onClick={() => go(c ? `setup/find-it?set=countries&region=${c.region}` : `setup/find-it?set=${it.set}`)}>
+        <button className="btn small" style={{ flex: 1.4 }} onClick={() => go(c ? `setup/find-it?set=countries&region=${c.region}` : `setup/find-it?set=${it.set}`)}>
           <Icon name="target" /> {c ? `Practise ${c.region}` : 'Practise'}
         </button>
       </div>
-    </Sheet>
+    </div>
   );
 }

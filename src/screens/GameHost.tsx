@@ -11,6 +11,7 @@ import { AnchorPin, FurtherNorth, StraightLine, BorderRun, NeighbourRing, Joins,
 import { Bearing, Warmer, Clues, FiveTaps } from '../games/daily';
 import { CrossSection, LayOfTheLand, Runoff, InView, PaceIt, TakeBearing, TrueSize, Coordinates } from '../craft/games';
 import { GameFrame } from '../ui/kit';
+import { ShadeCtx } from '../craft/view';
 
 const COMPONENTS: Record<string, ComponentType<GameProps>> = {
   'name-all': NameAll,
@@ -57,6 +58,7 @@ export default function GameHost({ id }: { id: string }) {
       n: def?.defaultN ?? 6,
       territories: settings.territories,
       region: q.get('region') || undefined,
+      mode: q.get('mode') || def?.defaultMode,
       daily,
       seed,
     }),
@@ -65,5 +67,9 @@ export default function GameHost({ id }: { id: string }) {
   const Comp = COMPONENTS[id];
   const exit = () => back(daily ? 'today' : 'play');
   if (!Comp || !def) return <GameFrame title="Not found" onClose={exit}><div className="empty">That game could not be found.</div></GameFrame>;
-  return <Comp key={seed} cfg={cfg} data={data} exit={exit} again={() => setSeed(newSeed())} />;
+  return (
+    <ShadeCtx.Provider value={cfg.mode !== 'lines'}>
+      <Comp key={seed} cfg={cfg} data={data} exit={exit} again={() => setSeed(newSeed())} />
+    </ShadeCtx.Provider>
+  );
 }

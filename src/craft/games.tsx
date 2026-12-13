@@ -567,7 +567,7 @@ export function TrueSize({ cfg, data, exit, again }: GameProps) {
       if (ratio < 0.25 || ratio > 3) continue;
       // most rounds are ones where the stretched map points the wrong way
       const fooled = merc(a) > merc(b) !== a.area > b.area;
-      if (!fooled && rand() < 0.75) continue;
+      if (cfg.mode !== 'mixed' && !fooled && rand() < 0.75) continue;
       if (out.some((o) => o.x === a || o.y === b)) continue;
       out.push(rand() < 0.5 ? { x: a, y: b } : { x: b, y: a });
     }
@@ -726,7 +726,7 @@ export function Coordinates({ cfg, data, exit, again }: GameProps) {
     const pool = shuffle(data.cities.filter((c) => c.capital || c.pop >= 3e6), rand);
     return pool.slice(0, cfg.n).map((c, i) => {
       const at: LonLat = [Math.round(c.at[0]), Math.round(c.at[1])];
-      const kind: 'place' | 'read' = i % 2 ? 'read' : 'place';
+      const kind: 'place' | 'read' = cfg.mode === 'read' ? 'read' : cfg.mode === 'place' ? 'place' : i % 2 ? 'read' : 'place';
       const wrong: LonLat[] = [
         [at[0], -at[1] || 10],
         [-at[0] || 20, at[1]],

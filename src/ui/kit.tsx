@@ -59,6 +59,13 @@ export function GameFrame({
     ro.observe(b);
     return () => ro.disconnect();
   }, []);
+  useEffect(() => {
+    // Floating maps keep their zoom buttons just under the floating prompt.
+    const g = game.current;
+    if (!float || !g) return;
+    const p = g.querySelector<HTMLElement>('.stage > .prompt, .stage > .scorehead');
+    g.style.setProperty('--pr-h', (p ? p.offsetHeight : 0) + 'px');
+  });
   return (
     <div className={'game' + (float ? ' float' : '')} ref={game}>
       <div className="gamebar" ref={bar}>
