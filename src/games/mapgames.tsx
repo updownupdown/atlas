@@ -234,7 +234,7 @@ export function BareEarth({ cfg, data, exit, again }: GameProps) {
         )
       }
     >
-      <Prompt small q={`Name this ${it.kind.toLowerCase()}`} hint="No borders, no labels" />
+      <Prompt small q={`Which ${it.kind.toLowerCase()} is this?`} hint="No borders, no labels" />
       <GameMap key={it.key} scene={scene} box={itemBox(it, it.size > 800 ? 900 : 1500)} label="Map with no labels and one highlighted feature" />
     </GameFrame>
   );

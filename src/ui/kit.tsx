@@ -378,7 +378,7 @@ export function HintButton({ hint }: { hint: ReturnType<typeof useLetterHint> })
   return (
     <button
       className="btn ghost"
-      style={{ width: 56, padding: 0 }}
+      style={{ flex: 'none', width: 56, padding: 0 }}
       aria-label={hint.k ? 'Show another letter' : 'Show a hint'}
       disabled={hint.full || (!hint.name && !hint.picks)}
       onPointerDown={(e) => e.preventDefault()}
