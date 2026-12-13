@@ -57,7 +57,7 @@ export function PinDrop({ cfg, data, exit, again }: GameProps) {
     setTotal((t) => t + score);
     record(it.key, ok, grade);
     r.answer({ name: it.name, ok, detail: res.d === 0 ? 'inside' : fmtKm(res.d), score });
-    if (!ok) setTimeout(() => map.current?.fitBox(boxAround(pin, res.at)), 200);
+    if (!ok) setTimeout(() => map.current?.fitPoints(pin, res.at), 200);
   };
   const next = () => {
     setPin(null);
@@ -93,10 +93,6 @@ export function PinDrop({ cfg, data, exit, again }: GameProps) {
   );
 }
 
-function boxAround(a: LonLat, b: LonLat): [number, number, number, number] {
-  const pad = Math.max(2, Math.abs(a[0] - b[0]) * 0.25, Math.abs(a[1] - b[1]) * 0.25);
-  return [Math.min(a[0], b[0]) - pad, Math.min(a[1], b[1]) - pad, Math.max(a[0], b[0]) + pad, Math.max(a[1], b[1]) + pad];
-}
 
 /* ------------------------------------------------------------ Trace & Pick */
 

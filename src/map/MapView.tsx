@@ -54,6 +54,8 @@ export interface Scene {
 export interface MapHandle {
   flyTo: (center: LonLat, zoom?: number, ms?: number) => void;
   fitBox: (bbox: [number, number, number, number], ms?: number) => void;
+  /** Frame two places together, the short way round. */
+  fitPoints: (a: LonLat, b: LonLat, ms?: number) => void;
   view: () => { center: LonLat; zoom: number };
 }
 
@@ -386,7 +388,21 @@ export const MapView = forwardRef<MapHandle, Props>(function MapView(
     }
   };
 
-  useImperativeHandle(ref, () => ({ flyTo, fitBox, view: () => ({ center: st.current.center, zoom: st.current.zoom }) }));
+  const fitPoints = (a: LonLat, b: LonLat, ms = 750) => {
+    const mid = geoInterpolate(a, b)(0.5) as LonLat;
+    const half = Math.max(geoDistance(a, b) / 2, 0.03);
+    if (props.current.projection === 'globe') {
+      flyTo(mid, clampZoom(Math.min(0.8 / Math.sin(Math.min(half, 1.4)), 30)), ms);
+      return;
+    }
+    let dl = b[0] - a[0];
+    if (dl > 180) dl -= 360;
+    if (dl < -180) dl += 360;
+    const w = Math.abs(dl) / 2 + 2, h = Math.abs(a[1] - b[1]) / 2 + 2;
+    fitBox([mid[0] - w, Math.max(-85, mid[1] - h), mid[0] + w, Math.min(85, mid[1] + h)], ms);
+  };
+
+  useImperativeHandle(ref, () => ({ flyTo, fitBox, fitPoints, view: () => ({ center: st.current.center, zoom: st.current.zoom }) }));
 
   // redraw on scene or projection change
   useEffect(() => {
