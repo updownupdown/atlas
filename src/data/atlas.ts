@@ -109,6 +109,16 @@ export function loadHiCountries() {
   ));
 }
 
+/** Province and state lines for the whole world, and the smaller lakes. Loaded when a close view needs them. */
+export interface Detail {
+  adm1: Geo[];
+  lakes: Geo[];
+}
+let detP: Promise<Detail> | null = null;
+export function loadDetail() {
+  return (detP ??= getJSON<Topology>('detail.json').then((t) => ({ adm1: topoFeatures(t, 'adm1'), lakes: topoFeatures(t, 'lakes') })));
+}
+
 export const flagUrl = (iso2: string) => import.meta.env.BASE_URL + 'flags/' + iso2 + '.svg';
 
 /** Names that read with "the" in a sentence, like "the flag of the Netherlands". */

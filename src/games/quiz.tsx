@@ -11,7 +11,7 @@ import { seeded, choiceList } from '../lib/rand';
 import { matches } from '../data/match';
 import { merge, highlight, GOOD, BAD, HI } from '../map/scenes';
 import type { MapHandle } from '../map/MapView';
-import { GameMap, itemBox, poolScene, resolveTap, unionBox, REGION_BOX } from './mapkit';
+import { GameMap, itemBox, poolScene, resolveTap, unionBox, REGION_BOX, Crosshair, useAim, aimPart } from './mapkit';
 import { poolFor, roundItems, useRound, Summary, itemRegion, type GameProps, type GameConfig, type Result, cfgBox, cfgLabel } from './common';
 import { packMeta } from '../data/packs';
 import { W } from '../wiki/Wiki';
@@ -155,6 +155,11 @@ export function FindIt({ cfg, data, exit, again }: GameProps) {
   const map = useRef<MapHandle>(null);
   const box = useMemo(() => cfgBox(cfg, (r) => REGION_BOX[r], pool, unionBox), [pool, cfg]);
   const [outside, setOutside] = useState('');
+  const [hinted, setHinted] = useState(false);
+  const settings = useSettings();
+  // what sits under the crosshair, by item key
+  const [aimKey, onView] = useAim(map, (a) => resolveTap(a.at, a.hit, pool, shapes, a.zoom).it?.key, !r.result);
+  const aimed = aimKey ? pool.find((x) => x.key === aimKey) ?? null : null;
 
   const scene = useMemo(() => {
     const base = poolScene(
@@ -170,9 +175,12 @@ export function FindIt({ cfg, data, exit, again }: GameProps) {
     if (r.result && r.q) {
       parts.push(highlight(r.q, r.result.ok ? GOOD : HI, { label: true }));
       if (tapped && !r.result.ok && tapped.key !== r.q.key) parts.push(highlight(tapped, BAD));
-    } else if (tapped && r.q) parts.push(highlight(tapped, BAD));
+    } else {
+      if (tapped && r.q) parts.push(highlight(tapped, BAD));
+      if (aimed && aimed.key !== tapped?.key) parts.push(aimPart(aimed));
+    }
     return merge(...parts);
-  }, [pool, data, hits, r.result, r.q, tapped]);
+  }, [pool, data, hits, r.result, r.q, tapped, aimed]);
 
   if (r.done) return <Summary title="Find It" results={r.results} exit={exit} again={again} />;
   const q = r.q!;
@@ -186,18 +194,27 @@ export function FindIt({ cfg, data, exit, again }: GameProps) {
     setOutside('');
     setTapped(null);
     setTries(0);
+    setHinted(false);
     r.next();
   };
-  const onTap = (p: [number, number], hit: string | undefined) => {
-    if (r.result) return;
-    const { it } = resolveTap(p, hit, pool, shapes, map.current?.view().zoom ?? 1);
+  // A tap moves the crosshair there; the button picks what is under it.
+  const onTap = (p: [number, number]) => {
+    const m = map.current;
+    if (!r.result && m) m.flyTo(p, m.view().zoom, 300);
+  };
+  const choose = () => {
+    const m = map.current;
+    if (r.result || !m) return;
+    const a = m.aim();
+    const { it } = resolveTap(a.at, a.hit, pool, shapes, m.view().zoom);
+    const hit = a.hit;
     if (!it) {
       const name = hit ? data.countries.find((c) => c.id === hit)?.name : undefined;
       setOutside(name ? `${name} isn't part of this round` : 'Nothing to find there. Try zooming in');
       return;
     }
     setOutside('');
-    if (it.key === q.key) finish(true, tries === 0 ? Rating.Good : Rating.Hard);
+    if (it.key === q.key) finish(true, tries === 0 && !hinted ? Rating.Good : Rating.Hard);
     else {
       setTapped(it);
       // one more go before the answer is shown
@@ -210,7 +227,7 @@ export function FindIt({ cfg, data, exit, again }: GameProps) {
     <GameFrame
       title="Find It"
       float
-      meta={<span className="num">{r.i + 1} / {r.total}</span>}
+      meta={<span className="num">{r.i + 1} of {r.total}</span>}
       progress={r.progress}
       onClose={exit}
       fixed
@@ -224,14 +241,20 @@ export function FindIt({ cfg, data, exit, again }: GameProps) {
           </>
         ) : (
           <>
-            {tapped ? <Feedback tone="bad">That's {tapped.name}. One more try</Feedback> : outside ? <Feedback tone="info">{outside}</Feedback> : null}
-            <button className="btn ghost block" onClick={() => finish(false)}>Show me</button>
+            {tapped ? <Feedback tone="bad">That's {tapped.name}. One more try</Feedback> : outside ? <Feedback tone="info">{outside}</Feedback> : hinted && q.country ? <Feedback tone="info" icon="hint">It's {cfg.set === 'capitals' ? 'the capital of' : 'in'} {theName(q.country.name)}</Feedback> : null}
+            <div className="row">
+              <button className="btn ghost" onClick={() => finish(false)}>Show me</button>
+              {settings.hints && q.country && cfg.set !== 'countries' && !hinted && (
+                <button className="btn ghost" style={{ flex: 'none', width: 56, padding: 0 }} aria-label="Show a hint" onClick={() => setHinted(true)}><Icon name="hint" /></button>
+              )}
+              <button className="btn" disabled={!aimed} onClick={choose}><Icon name="target" /> Pick</button>
+            </div>
           </>
         )
       }
     >
-      <Prompt q={<>Find {q.name}</>} hint={cfg.set === 'capitals' ? `Capital of ${q.country?.name}` : `Tap the ${noun} on the map`} />
-      <GameMap ref={map} scene={scene} onTap={onTap} box={box} label={`Map. Find ${q.name}`} />
+      <Prompt q={<>Find {q.name}</>} hint={`Put the crosshair on the ${noun}`} />
+      <GameMap ref={map} scene={scene} onTap={onTap} onView={onView} box={box} overlay={r.result ? undefined : <Crosshair />} label={`Map. Move it so the crosshair sits on ${q.name}`} />
     </GameFrame>
   );
 }
@@ -310,7 +333,7 @@ export function FlagCall({ cfg, data, exit, again }: GameProps) {
   return (
     <GameFrame
       title="Flag Call"
-      meta={<span className="num">{r.i + 1} / {r.total}</span>}
+      meta={<span className="num">{r.i + 1} of {r.total}</span>}
       progress={r.progress}
       onClose={exit}
       footer={
@@ -365,7 +388,7 @@ export function CapitalCall({ cfg, data, exit, again }: GameProps) {
   return (
     <GameFrame
       title="Capital Call"
-      meta={<span className="num">{r.i + 1} / {r.total}</span>}
+      meta={<span className="num">{r.i + 1} of {r.total}</span>}
       progress={r.progress}
       onClose={exit}
       footer={

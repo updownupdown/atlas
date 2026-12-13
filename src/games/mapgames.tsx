@@ -5,7 +5,7 @@ import { Rating } from 'ts-fsrs';
 import { GameFrame, Prompt, Feedback, AnswerBox, Choices, useLetterHint, HintButton, HintLine } from '../ui/kit';
 import { Icon } from '../ui/Icon';
 import { useShapes } from '../data/useAtlas';
-import { loadHiCountries, type Geo, type LonLat } from '../data/atlas';
+import { loadHiCountries, theName, type Geo, type LonLat } from '../data/atlas';
 import { setDef, type Item } from '../data/sets';
 import { record, gradeDistance, levelKm } from '../store/progress';
 import { useSettings } from '../store/settings';
@@ -13,7 +13,7 @@ import { seeded, choiceList, shuffle, type Rand } from '../lib/rand';
 import { km, nearest, fmtKm } from '../map/geo';
 import { merge, highlight, GOOD, BAD, HI, alpha } from '../map/scenes';
 import type { MapHandle } from '../map/MapView';
-import { GameMap, itemBox, pointGeo, unionBox, REGION_BOX } from './mapkit';
+import { GameMap, itemBox, pointGeo, unionBox, REGION_BOX, Crosshair, useAim, aimCountry } from './mapkit';
 import { poolFor, roundItems, useRound, Summary, type GameProps, type Result, cfgBox, cfgLabel } from './common';
 import { W } from '../wiki/Wiki';
 import { hintFor } from '../wiki/wiki';
@@ -33,6 +33,11 @@ export function PinDrop({ cfg, data, exit, again }: GameProps) {
   const [total, setTotal] = useState(0);
   const map = useRef<MapHandle>(null);
   const q = r.q;
+  const settings = useSettings();
+  const [hinted, setHinted] = useState(false);
+  const water = q?.set === 'seas' || q?.set === 'straits' || q?.set === 'lakes';
+  // the country under the crosshair is shaded, which helps place a city
+  const [aimId, onView] = useAim(map, (a) => a.hit, !r.result && !water);
   const box = useMemo(() => cfgBox(cfg, (r) => REGION_BOX[r], poolFor(data, cfg), unionBox), [data, cfg]);
   // in a pack or region, a pin anywhere in it should not count: keep the
   // circle to about a tenth of the area the places spread over
@@ -43,7 +48,8 @@ export function PinDrop({ cfg, data, exit, again }: GameProps) {
   }, [data, cfg]);
   const tol = q ? Math.min(levelKm(q.key), Math.max(25, Math.round(spread / 120) * 10)) : 500;
   const scene = useMemo(() => {
-    const parts = [{ borders: q?.set !== 'seas' && q?.set !== 'straits' && q?.set !== 'lakes' }];
+    const parts: object[] = [{ borders: !water, adm1: !water }];
+    if (!r.result) parts.push(aimCountry(aimId));
     if (pin) parts.push({ pins: [{ at: pin, color: r.result ? (r.result.ok ? GOOD : BAD) : HI, kind: 'pin' as const }] } as never);
     if (r.result && q) {
       parts.push(highlight(q, GOOD, { label: true }) as never);
@@ -51,35 +57,40 @@ export function PinDrop({ cfg, data, exit, again }: GameProps) {
       if (q.shape === 'point' || q.set === 'capitals') parts.push({ circles: [{ at: q.at, km: tol, color: GOOD }] } as never);
     }
     return merge(...(parts as object[]));
-  }, [pin, near, r.result, q, tol]);
+  }, [pin, near, r.result, q, tol, aimId, water]);
 
   if (r.done)
     return <Summary title="Pin Drop" results={r.results} exit={exit} again={again} score={{ value: `${total} points`, label: `out of ${r.total * 100}` }} />;
   const it = q!;
   const confirm = () => {
-    if (!pin) return;
+    const m = map.current;
+    if (!m || r.result) return;
+    const pin = m.view().center;
+    setPin(pin);
     const g = it.set === 'capitals' || it.shape === 'point' ? pointGeo(it.at) : it.shape === 'country' ? shapes?.countries.get(it.id) : shapes?.physical.get(it.id);
     const res = g ? nearest(pin, g) : { d: km(pin, it.at), at: it.at };
     const { ok, grade } = gradeDistance(res.d, tol);
     const score = pinScore(res.d, tol);
     setNear(res.at);
     setTotal((t) => t + score);
-    record(it.key, ok, grade);
+    record(it.key, ok, hinted && ok ? Rating.Hard : grade);
     r.answer({ name: it.name, ok, detail: res.d === 0 ? 'inside' : fmtKm(res.d), score });
     if (!ok) setTimeout(() => map.current?.fitPoints(pin, res.at), 200);
   };
   const next = () => {
     setPin(null);
     setNear(null);
+    setHinted(false);
     r.next();
   };
-  const noun = it.set === 'capitals' ? `capital of ${it.country?.name}` : it.set === 'cities' && it.country ? `city in ${it.country.name}` : it.kind.toLowerCase();
+  // A capital's country gives it away, so it only shows as a hint.
+  const noun = it.set === 'capitals' ? (hinted ? `capital of ${theName(it.country?.name ?? '')}` : 'capital') : it.set === 'cities' && it.country ? `city in ${theName(it.country.name)}` : it.kind.toLowerCase();
   return (
     <GameFrame
       title="Pin Drop"
       float
       score={<span className="num">{total} pts</span>}
-      meta={<span className="num">{Math.min(r.i + 1, r.total)} / {r.total}</span>}
+      meta={<span className="num">{Math.min(r.i + 1, r.total)} of {r.total}</span>}
       progress={r.progress}
       onClose={exit}
       fixed
@@ -92,14 +103,28 @@ export function PinDrop({ cfg, data, exit, again }: GameProps) {
             <button className="btn block" onClick={next}>Next <Icon name="next" /></button>
           </>
         ) : (
-          <button className="btn block amber" disabled={!pin} onClick={confirm}>
-            <Icon name="pin" /> {pin ? 'Drop the pin here' : 'Tap the map to place a pin'}
-          </button>
+          <div className="row">
+            {settings.hints && it.set === 'capitals' && !hinted && (
+              <button className="btn ghost" style={{ flex: 'none', width: 56, padding: 0 }} aria-label="Show a hint" onClick={() => setHinted(true)}><Icon name="hint" /></button>
+            )}
+            <button className="btn amber" onClick={confirm}><Icon name="pin" /> Place pin</button>
+          </div>
         )
       }
     >
       <Prompt q={it.name} hint={`${noun[0].toUpperCase() + noun.slice(1)} · within ${fmtKm(tol)} counts`} />
-      <GameMap ref={map} scene={scene} box={box} onTap={(p) => !r.result && setPin(p)} label={`Map. Drop a pin on ${it.name}`} />
+      <GameMap
+        ref={map}
+        scene={scene}
+        box={box}
+        onView={onView}
+        overlay={r.result ? undefined : <Crosshair />}
+        onTap={(p) => {
+          const m = map.current;
+          if (!r.result && m) m.flyTo(p, m.view().zoom, 300);
+        }}
+        label={`Map. Move it so the crosshair sits on ${it.name}`}
+      />
     </GameFrame>
   );
 }
@@ -148,7 +173,7 @@ export function TracePick({ cfg, data, exit, again }: GameProps) {
   return (
     <GameFrame
       title="Trace & Pick"
-      meta={<span className="num">{r.i + 1} / {r.total}</span>}
+      meta={<span className="num">{r.i + 1} of {r.total}</span>}
       progress={r.progress}
       onClose={exit}
       fixed
@@ -196,7 +221,7 @@ export function BareEarth({ cfg, data, exit, again }: GameProps) {
   return (
     <GameFrame
       title="Bare Earth"
-      meta={<span className="num">{r.i + 1} / {r.total}</span>}
+      meta={<span className="num">{r.i + 1} of {r.total}</span>}
       progress={r.progress}
       onClose={exit}
       fixed
@@ -310,7 +335,7 @@ export function ShapeUp({ cfg, data, exit, again }: GameProps) {
   return (
     <GameFrame
       title="Shape Up"
-      meta={<span className="num">{Math.min(gi + 1, groups.length)} / {groups.length}</span>}
+      meta={<span className="num">{Math.min(gi + 1, groups.length)} of {groups.length}</span>}
       progress={(gi + (groupDone ? 1 : 0)) / groups.length}
       onClose={exit}
       footer={

@@ -11,7 +11,7 @@ import {
   type GeoProjection,
 } from 'd3-geo';
 import type { Geo, LonLat, Shapes } from '../data/atlas';
-import { loadHiCountries } from '../data/atlas';
+import { loadHiCountries, loadDetail, type Detail } from '../data/atlas';
 import { useShapes } from '../data/useAtlas';
 import { GlobeFrame, prepack } from './globe';
 import { geoEqualEarthRaw } from 'd3-geo';
@@ -32,7 +32,7 @@ export interface PhysicalDraw {
 export interface Pin {
   at: LonLat;
   color?: string;
-  kind?: 'pin' | 'dot' | 'ring' | 'star';
+  kind?: 'pin' | 'dot' | 'ring' | 'star' | 'peak';
   label?: string;
 }
 
@@ -52,9 +52,11 @@ export interface Scene {
   /** small countries get a tappable dot */
   markers?: { id: string; at: LonLat; fill: string }[];
   /** rings drawn at a fixed km radius */
-  circles?: { at: LonLat; km: number; color: string }[];
+  circles?: { at: LonLat; km: number; color: string; /** a ring of this many screen pixels at least */ px?: number }[];
   /** false keeps this map plain even when the terrain look is on */
   terrain?: boolean;
+  /** province and state lines, shown once the map is zoomed in */
+  adm1?: boolean;
 }
 
 export interface MapHandle {
@@ -63,6 +65,8 @@ export interface MapHandle {
   /** Frame two places together, the short way round. */
   fitPoints: (a: LonLat, b: LonLat, ms?: number) => void;
   view: () => { center: LonLat; zoom: number };
+  /** what sits under the middle of the map, where a crosshair points */
+  aim: () => { at: LonLat; hit: string | undefined };
 }
 
 interface Props {
@@ -80,6 +84,8 @@ interface Props {
   ariaLabel?: string;
   /** azimuthal only: how many km from the centre to the edge of the shorter side */
   azKm?: number;
+  /** called after the view moves, at most once a frame */
+  onView?: (center: LonLat, zoom: number) => void;
 }
 
 const C = {
@@ -98,7 +104,7 @@ const C = {
 const DEG = 180 / Math.PI;
 
 export const MapView = forwardRef<MapHandle, Props>(function MapView(
-  { scene, projection = 'globe', center = [10, 25], zoom = 1, minZoom = 0.8, maxZoom = 60, interactive = true, onTap, hit = 'countries', className, ariaLabel, azKm = 3000 },
+  { scene, projection = 'globe', center = [10, 25], zoom = 1, minZoom = 0.8, maxZoom = 60, interactive = true, onTap, hit = 'countries', className, ariaLabel, azKm = 3000, onView },
   ref,
 ) {
   const wrap = useRef<HTMLDivElement>(null);
@@ -122,8 +128,11 @@ export const MapView = forwardRef<MapHandle, Props>(function MapView(
     /** true while a glide or flight is running */
     moving: false,
   });
-  const props = useRef({ scene, projection, onTap, hit, minZoom, maxZoom, shapes, azKm, interactive });
-  props.current = { scene, projection, onTap, hit, minZoom, maxZoom, shapes, azKm, interactive };
+  const props = useRef({ scene, projection, onTap, hit, minZoom, maxZoom, shapes, azKm, interactive, onView });
+  props.current = { scene, projection, onTap, hit, minZoom, maxZoom, shapes, azKm, interactive, onView };
+  const lastView = useRef('');
+  const detail = useRef<Detail | null | 'loading'>(null);
+  const hitAt = useRef<((p: LonLat, x: number, y: number, proj: GeoProjection) => string | undefined) | null>(null);
 
   const makeProj = (): GeoProjection => {
     const s = st.current;
@@ -147,6 +156,14 @@ export const MapView = forwardRef<MapHandle, Props>(function MapView(
     const t0 = performance.now();
     paint();
     const s = st.current;
+    const ov = props.current.onView;
+    if (ov) {
+      const k = `${s.center[0].toFixed(4)},${s.center[1].toFixed(4)},${s.zoom.toFixed(3)}`;
+      if (k !== lastView.current) {
+        lastView.current = k;
+        ov(s.center, s.zoom);
+      }
+    }
     const ms = performance.now() - t0;
     s.lastMs = ms;
     // If moving frames are slow on this device, thin the shapes a little more
@@ -348,6 +365,42 @@ export const MapView = forwardRef<MapHandle, Props>(function MapView(
       }
       // with terrain, the coast is already in the picture
       if (!terr || sc.borders !== false) for (const o of outlines) ctx.stroke(o);
+
+      // Close up: lakes with a crisp edge, and province and state lines.
+      if (s.zoom >= 1.4 && kind !== 'azimuthal') {
+        if (detail.current === null) {
+          detail.current = 'loading';
+          loadDetail()
+            .then((d) => {
+              prepack([...d.adm1, ...d.lakes]);
+              detail.current = d;
+              schedule();
+            })
+            .catch(() => (detail.current = null));
+        }
+        const det = detail.current;
+        if (det && det !== 'loading') {
+          if (sc.adm1 && s.zoom >= 2.2) {
+            const L = new Path2D();
+            if (gf) for (const g of det.adm1) gf.add(g, null, L);
+            else {
+              const pp = geoPath(proj, L as unknown as CanvasRenderingContext2D);
+              for (const g of det.adm1) pp(g);
+            }
+            ctx.strokeStyle = terr ? 'rgba(95,78,52,0.5)' : 'rgba(140,120,90,0.55)';
+            ctx.lineWidth = s.zoom > 6 ? 1 : 0.75;
+            ctx.setLineDash([4, 3]);
+            ctx.stroke(L);
+            ctx.setLineDash([]);
+          }
+          const [lf] = shapePath(det.lakes);
+          ctx.fillStyle = terr ? '#C8E2EE' : C.sea;
+          ctx.fill(lf);
+          ctx.strokeStyle = terr ? 'rgba(70,120,155,0.55)' : C.coast;
+          ctx.lineWidth = 0.7;
+          ctx.stroke(lf);
+        }
+      }
     }
     drawPhys(physOver);
 
@@ -361,9 +414,17 @@ export const MapView = forwardRef<MapHandle, Props>(function MapView(
       ctx.stroke();
       ctx.setLineDash([]);
     }
+    const visible = (p: LonLat) => !globe || geoDistance(p, s.center) < Math.PI / 2 - 0.02;
     for (const c of sc.circles ?? []) {
       ctx.beginPath();
-      path(geoCircleAt(c.at, c.km));
+      if (c.px) {
+        // a ring that keeps its size on screen, so small things stay easy to find at any zoom
+        if (!visible(c.at)) continue;
+        const xy = proj(c.at);
+        if (!xy) continue;
+        const kmPx = (r * c.km) / 6371;
+        ctx.arc(xy[0], xy[1], Math.max(c.px, kmPx), 0, Math.PI * 2);
+      } else path(geoCircleAt(c.at, c.km));
       ctx.strokeStyle = c.color;
       ctx.lineWidth = 1.5;
       ctx.setLineDash([5, 5]);
@@ -388,7 +449,6 @@ export const MapView = forwardRef<MapHandle, Props>(function MapView(
       ctx.stroke();
     }
 
-    const visible = (p: LonLat) => !globe || geoDistance(p, s.center) < Math.PI / 2 - 0.02;
     for (const m of sc.markers ?? []) {
       if (!visible(m.at)) continue;
       const xy = proj(m.at);
@@ -563,7 +623,12 @@ export const MapView = forwardRef<MapHandle, Props>(function MapView(
     fitBox([mid[0] - w, Math.max(-85, mid[1] - h), mid[0] + w, Math.min(85, mid[1] + h)], ms);
   };
 
-  useImperativeHandle(ref, () => ({ flyTo, fitBox, fitPoints, view: () => ({ center: st.current.center, zoom: st.current.zoom }) }));
+  const aim = () => {
+    const s = st.current;
+    const proj = makeProj();
+    return { at: s.center, hit: hitAt.current?.(s.center, s.w / 2, s.h / 2, proj) };
+  };
+  useImperativeHandle(ref, () => ({ flyTo, fitBox, fitPoints, view: () => ({ center: st.current.center, zoom: st.current.zoom }), aim }));
 
   // redraw on scene or projection change
   const mapStyle = useSettings().mapStyle;
@@ -717,6 +782,7 @@ export const MapView = forwardRef<MapHandle, Props>(function MapView(
       if (props.current.projection === 'globe' && geoDistance(p, st.current.center) > Math.PI / 2) return;
       cb(p, hitTest(p, x, y, proj));
     };
+    hitAt.current = (p, x, y, proj) => hitTest(p, x, y, proj);
     const hitTest = (p: LonLat, x: number, y: number, proj: GeoProjection): string | undefined => {
       const sh = props.current.shapes;
       if (!sh) return;
@@ -837,7 +903,22 @@ const perfOverlay = typeof location !== 'undefined' && location.search.includes(
 function drawPin(ctx: CanvasRenderingContext2D, x: number, y: number, p: Pin) {
   const col = p.color ?? '#D9732B';
   ctx.save();
-  if (p.kind === 'dot' || p.kind === 'ring' || p.kind === 'star') {
+  if (p.kind === 'peak') {
+    ctx.beginPath();
+    ctx.moveTo(x, y - 8);
+    ctx.lineTo(x + 7.5, y + 5);
+    ctx.lineTo(x - 7.5, y + 5);
+    ctx.closePath();
+    ctx.shadowColor = 'rgba(24,34,46,0.3)';
+    ctx.shadowBlur = 4;
+    ctx.fillStyle = col;
+    ctx.fill();
+    ctx.shadowBlur = 0;
+    ctx.lineWidth = 1.5;
+    ctx.lineJoin = 'round';
+    ctx.strokeStyle = '#fff';
+    ctx.stroke();
+  } else if (p.kind === 'dot' || p.kind === 'ring' || p.kind === 'star') {
     ctx.beginPath();
     ctx.arc(x, y, p.kind === 'ring' ? 9 : 6.5, 0, Math.PI * 2);
     if (p.kind === 'ring') {

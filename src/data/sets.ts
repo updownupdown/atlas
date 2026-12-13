@@ -99,7 +99,7 @@ export function items(data: AtlasData, set: SetKey, territories = false): Item[]
       size: p.size,
       kind: p.kind,
       bbox: p.bbox,
-      shape: set === 'rivers' ? 'line' : set === 'cities' ? 'point' : 'area',
+      shape: set === 'rivers' ? 'line' : set === 'cities' || set === 'peaks' ? 'point' : 'area',
       place: p,
     }));
   }

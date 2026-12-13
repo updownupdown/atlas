@@ -131,9 +131,13 @@ button { cursor: pointer; }
 .gamebar .backbtn svg { width: 26px; height: 26px; }
 .gamebar .t { flex: 1; min-width: 0; font-size: 18px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .gamebar .stat { flex: none; text-align: right; line-height: 1.15; font-variant-numeric: tabular-nums; white-space: nowrap; }
-.gamebar .stat .score { font-size: 16px; font-weight: 600; color: var(--ink); }
-.gamebar .stat .meta { font-size: 16px; color: var(--ink-2); }
-.gamebar .progress { width: 56px; flex: none; margin: 0; }
+.gamebar .stat.score { font-size: 16px; font-weight: 600; color: var(--ink); }
+.gamebar .stat.meta { font-size: 16px; color: var(--ink-2); }
+.gprog { position: relative; flex: none; min-width: 78px; height: 30px; border-radius: 999px; background: rgba(24, 34, 46, 0.08); overflow: hidden; font-size: 15px; font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.gprog .lbl { display: flex; align-items: center; justify-content: center; height: 100%; padding: 0 12px; color: var(--ink); }
+.gprog > .lbl { position: relative; }
+.gprog .fill { position: absolute; left: 0; top: 0; bottom: 0; overflow: hidden; background: var(--sea); transition: width 0.3s ease; }
+.gprog .fill .lbl { position: absolute; left: 0; top: 0; color: #fff; }
 .progress { height: 4px; border-radius: 999px; background: rgba(24, 34, 46, 0.08); overflow: hidden; margin: 0 4px; }
 .progress > span { display: block; height: 100%; background: var(--sea); transition: width 0.3s ease; }
 .stage { flex: 1; min-height: 0; position: relative; padding-top: var(--gb-h, 72px); padding-bottom: var(--ft-h, 0px); display: flex; flex-direction: column; overflow-y: auto; }
@@ -318,7 +322,7 @@ html.kb .gamebar { padding-top: calc(var(--safe-t) + 4px); padding-bottom: 4px; 
 .gamerow b { font-size: 17px; font-weight: 600; }
 .gamerow .d { font-size: 15px; color: var(--ink-3); line-height: 1.3; }
 .muted.small { font-size: 15px; }
-.crosshair { position: absolute; left: 50%; top: 50%; width: 40px; height: 40px; margin: -20px 0 0 -20px; pointer-events: none; z-index: 2; filter: drop-shadow(0 1px 1px rgba(24, 34, 46, 0.2)); }
+.crosshair { position: absolute; left: 50%; top: 50%; width: 28px; height: 28px; margin: -14px 0 0 -14px; pointer-events: none; z-index: 2; filter: drop-shadow(0 1px 1px rgba(24, 34, 46, 0.2)); }
 .reviewlist { display: flex; flex-direction: column; background: var(--surface); border: 1px solid var(--line-soft); border-radius: 16px; box-shadow: var(--shadow-1); overflow: hidden; }
 .reviewlist button { display: flex; align-items: center; gap: 10px; min-height: 46px; padding: 0 14px; border: 0; background: none; text-align: left; font-size: 16px; color: var(--ink); }
 .reviewlist button + button { border-top: 1px solid var(--line-soft); }
@@ -446,6 +450,7 @@ html.kb .topo, html.kb .sizebox { display: none; }
 .modalhead .sub { font-size: 16px; color: var(--ink-3); margin-top: 2px; }
 .modalhead .iconbtn { border-radius: 999px; border: 0; background: var(--surface-2); box-shadow: none; }
 .modalbody { overflow-y: auto; overscroll-behavior: contain; padding: 4px 16px 20px; display: flex; flex-direction: column; gap: 18px; }
+.modalbody > * { flex-shrink: 0; }
 .modal .section { padding: 0; }
 .modal .section + .section { margin-top: 0; }
 @keyframes pop { from { opacity: 0; transform: translateY(14px) scale(0.96); } to { opacity: 1; transform: none; } }

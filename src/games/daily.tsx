@@ -9,7 +9,7 @@ import { seeded, pick, shuffle } from '../lib/rand';
 import { km, bearing, distShapes, fmtKm, fmtNum } from '../map/geo';
 import { merge, GOOD, HI } from '../map/scenes';
 import type { MapHandle, Pin } from '../map/MapView';
-import { GameMap, Crosshair } from './mapkit';
+import { GameMap, Crosshair, useAim, aimCountry } from './mapkit';
 import { Outline, pinScore } from './mapgames';
 import { byId, Ring, type GameProps } from './common';
 import { loadDaily, saveDaily, prettyDate } from '../store/daily';
@@ -106,7 +106,7 @@ export function Bearing({ cfg, data, exit, again }: GameProps) {
   return (
     <GameFrame
       title="Bearing"
-      meta={cfg.daily ? prettyDate(cfg.daily) : 'Practice'}
+      meta={<span className="num">{st.guesses.length} of {max}</span>}
       progress={st.guesses.length / max}
       onClose={exit}
       footer={
@@ -272,7 +272,7 @@ export function Clues({ cfg, data, exit, again }: GameProps) {
   return (
     <GameFrame
       title="Clues"
-      meta={cfg.daily ? prettyDate(cfg.daily) : 'Practice'}
+      meta={<span className="num">{st.guesses.length} of {max}</span>}
       progress={st.guesses.length / max}
       onClose={exit}
       footer={
@@ -330,6 +330,7 @@ export function FiveTaps({ cfg, data, exit, again }: GameProps) {
   const done = i >= 5 && !show;
   const scores = st.taps.map((t, k) => (t ? pinScore(km(t, cities[k].at), 400) : 0));
   const total = scores.reduce((a, b) => a + b, 0);
+  const [aimId, onView] = useAim(tapMap, (a) => a.hit, !show && !done);
   const scene = useMemo(() => {
     const pins: Pin[] = [];
     const lines: { coords: LonLat[]; color: string; width: number; dash: number[] }[] = [];
@@ -349,8 +350,8 @@ export function FiveTaps({ cfg, data, exit, again }: GameProps) {
       pins.push({ at: c.at, kind: 'dot' as const, color: GOOD, label: c.name });
       if (t) lines.push({ coords: [t, c.at] as LonLat[], color: '#18222E', width: 2, dash: [5, 5] });
     }
-    return merge({ borders: true, pins, lines });
-  }, [show, st.taps, done, pick]);
+    return merge({ borders: true, adm1: true, pins, lines }, !show && !done ? aimCountry(aimId) : {});
+  }, [show, st.taps, done, pick, aimId]);
   if (!loaded) return <GameFrame title="Five Taps" onClose={exit}><div className="center" style={{ flex: 1 }}><div className="spin" /></div></GameFrame>;
   // While the last answer shows, keep naming that city, not the next one.
   const cur = show && i > 0 ? cities[i - 1] : cities[Math.min(i, 4)];
@@ -383,7 +384,7 @@ export function FiveTaps({ cfg, data, exit, again }: GameProps) {
       title="Five Taps"
       float
       score={<span className="num">{total} pts</span>}
-      meta={<span className="num">{Math.min(show ? i : i + 1, 5)} / 5</span>}
+      meta={<span className="num">{Math.min(show ? i : i + 1, 5)} of 5</span>}
       progress={Math.min(5, i) / 5}
       onClose={exit}
       fixed
@@ -428,6 +429,7 @@ export function FiveTaps({ cfg, data, exit, again }: GameProps) {
       <GameMap
         ref={tapMap}
         scene={scene}
+        onView={onView}
         overlay={placing ? <Crosshair /> : undefined}
         onTap={(p) => {
           const m = tapMap.current;

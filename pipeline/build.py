@@ -355,20 +355,25 @@ for (layer, name, kind), gl in sorted(rg.items()):
 # rivers: merge segments by name, keep the long ones
 rivers = load('ne_10m_rivers_lake_centerlines.geojson')
 # Natural Earth names some rivers differently along their course
-RIVER_SAME = {'Ertis': 'Irtysh'}
+RIVER_SAME = {'Ertis': 'Irtysh', 'Yellow': 'Huang', 'Nu': 'Salween', 'Verkhniy Yenisey': 'Yenisey', 'Dihang': 'Brahmaputra', 'Tongtian': 'Yangtze', 'Za': 'Mekong',
+              'Godävari': 'Godavari', 'Mahäna Nadï': 'Mahanadi', 'Truma': 'Struma'}
+# delta branches and named headwaters that would read as rivers of their own
+RIVER_SKIP = re.compile(r'Branch|Protoka|Bratul|Delta|Borcea|Mountain Nile|Albert Nile|Victoria Nile|Tuotuo|Damqogkanbab|Ideriyn|^Grande$')
 # English names people know, with the source names kept as accepted answers
-RIVER_NAME = {'Amazonas': ('Amazon', ['Amazonas']), 'Huang': ('Yellow River', ['Huang He', 'Huang']), 'Negro': ('Rio Negro', ['Negro'])}
+RIVER_NAME = {'Zapadnaya Dvina': ('Daugava', ['Western Dvina', 'Zapadnaya Dvina']), 'Nizhnyaya Tunguska': ('Lower Tunguska', ['Nizhnyaya Tunguska']), 'Amazonas': ('Amazon', ['Amazonas']), 'Huang': ('Yellow River', ['Huang He', 'Huang']), 'Negro': ('Rio Negro', ['Negro'])}
 rv = defaultdict(list)
 extra = defaultdict(list)
 for f in rivers:
     p = f['properties']
     if p['featurecla'] not in ('River', 'Lake Centerline'):
         continue
-    n = p['name_en'] or p['name']
+    n = re.sub(r'\s+', ' ', p['name_en'] or p['name'] or '').strip()
     if not n:
         continue
+    if RIVER_SKIP.search(n):
+        continue
     n = RIVER_SAME.get(n, n)
-    if p['featurecla'] == 'River' and p['scalerank'] <= 3:
+    if p['featurecla'] == 'River' and p['scalerank'] <= 5:
         rv[n].append(shape(f['geometry']))
     else:
         extra[n].append(shape(f['geometry']))
@@ -385,7 +390,7 @@ for n, gl in sorted(rv.items()):
                 g = unary_union([g, q])
                 pending.remove(q)
                 grew = True
-    if line_length_km(g) >= 1400:
+    if line_length_km(g) >= 900:
         shown, alt = RIVER_NAME.get(n, (n, None))
         add('rivers', 'rivers', shown, g, 'River', alt=alt)
 
@@ -393,12 +398,12 @@ lakes = load('ne_10m_lakes.geojson')
 lk = defaultdict(list)
 for f in lakes:
     p = f['properties']
-    if p['featurecla'] in ('Lake', 'Reservoir', 'Alkaline Lake') and p['scalerank'] <= 1 and (p['name_en'] or p['name']):
+    if p['featurecla'] in ('Lake', 'Reservoir', 'Alkaline Lake') and p['scalerank'] <= 4 and (p['name_en'] or p['name']):
         lk[p['name_en'] or p['name']].append(shape(f['geometry']).buffer(0))
 for n, gl in sorted(lk.items()):
     g = unary_union(gl)
-    if geo_area_km2(g) >= 2500:
-        add('lakes', 'lakes', n, g, 'Lake')
+    if geo_area_km2(g) >= 900 and not re.search(r'Bay$|Channel$|^Laguna|^Syvash', n):
+        add('lakes', 'lakes', n, g, 'Reservoir' if re.search(r'Reservoir|Vodokhranilishche|Dam\b', n) else 'Lake')
 
 # states and provinces: Canada and the United States
 print('== provinces')
@@ -447,9 +452,19 @@ for c in countries:
 peaks = []
 for f in load('ne_10m_geography_regions_elevation_points.geojson'):
     p = f['properties']
-    if p['featurecla'] == 'mountain' and p['scalerank'] <= 2 and p['elevation']:
+    if p['featurecla'] == 'mountain' and p['scalerank'] <= 5 and p['elevation'] and p['name']:
         x, y = f['geometry']['coordinates']
-        peaks.append({'name': nice(p['name']), 'at': [r(x), r(y)], 'elev': int(p['elevation'])})
+        name = re.sub(r'\s+volcano$', '', nice(p['name_en'] or p['name']), flags=re.I)
+        if re.search(r'Mountains|Range', name) or any(q['name'] == name for q in peaks):
+            continue
+        peaks.append({'name': name, 'at': [r(x), r(y)], 'elev': int(p['elevation'])})
+        pid = 'pk:' + fold(name).replace(' ', '-')
+        cs = in_countries(Point(x, y).buffer(0.05))
+        layers['peaks'].append({'id': pid, 'name': name, 'kind': 'Mountain', 'at': [r(x), r(y)], 'size': 15,
+                                'bbox': [r(x - 0.3, 2), r(y - 0.3, 2), r(x + 0.3, 2), r(y + 0.3, 2)],
+                                'countries': cs, 'elev': int(p['elevation'])})
+peaks.sort(key=lambda q: -q['elev'])
+layers['peaks'].sort(key=lambda q: -q['elev'])
 
 # bathymetry for the sea colouring
 print('== bathymetry')
@@ -484,3 +499,22 @@ for c in countries:
     else:
         print('no flag for', c['name'])
 print(n, 'flags')
+
+# detail for close views: province and state lines everywhere, and the smaller lakes
+print('== detail')
+adm = [{'type': 'Feature', 'properties': {'a3': f['properties']['adm0_a3']}, 'geometry': f['geometry']}
+       for f in load('ne_10m_admin_1_states_provinces.geojson') if f['geometry']]
+small_lakes = [{'type': 'Feature', 'properties': {}, 'geometry': f['geometry']}
+               for f in load('ne_50m_lakes.geojson') if f['properties']['featurecla'] != 'Playa']
+ap, lp, lo, ao = (os.path.join(TMP, n) for n in ('adm1.json', 'lakes50.json', 'lakes-s.geojson', 'adm1-lines.geojson'))
+json.dump({'type': 'FeatureCollection', 'features': adm}, open(ap, 'w'))
+json.dump({'type': 'FeatureCollection', 'features': small_lakes}, open(lp, 'w'))
+subprocess.run([MAPSHAPER, '-i', ap, '-simplify', '2.5%', 'weighted', 'keep-shapes', 'planar',
+                '-innerlines', "where=A.a3 == B.a3", '-rename-layers', 'adm1',
+                '-o', ao, 'format=geojson', 'precision=0.001'], check=True, capture_output=True)
+subprocess.run([MAPSHAPER, '-i', lp, '-simplify', '40%', 'weighted', 'keep-shapes', 'planar',
+                '-filter-slivers', 'min-area=20km2', '-rename-layers', 'lakes',
+                '-o', lo, 'format=geojson', 'precision=0.001'], check=True, capture_output=True)
+subprocess.run([MAPSHAPER, '-i', 'combine-files', ao, lo, '-o', os.path.join(OUT, 'detail.json'),
+                'format=topojson', 'quantization=1e5'], check=True, capture_output=True)
+print('wrote detail.json', os.path.getsize(os.path.join(OUT, 'detail.json')) // 1024, 'KB')

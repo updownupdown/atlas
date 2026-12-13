@@ -39,7 +39,7 @@ export function highlight(it: Item, colour = HI, opts: { label?: boolean; fillAl
         ? { id: it.id, fill: colour, stroke: colour, width: 6 }
         : { id: it.id, fill: alpha(colour, opts.fillAlpha ?? 0.55), stroke: colour, width: 2 };
   const s: Partial<Scene> = { physical: [d] };
-  if (it.set === 'straits') s.circles = [{ at: it.at, km: 90, color: colour }];
+  if (it.set === 'straits') s.circles = [{ at: it.at, km: 90, px: 16, color: colour }];
   if (label) s.labels = [{ at: it.at, text: label }];
   return s;
 }
@@ -83,16 +83,25 @@ export function layerScene(data: AtlasData, set: SetKey, territories: boolean): 
       pins: set === 'capitals' ? list.filter((it) => m.get(it.id) !== 'unseen').map((it): Pin => ({ at: it.at, kind: 'dot', color: '#18222E' })) : undefined,
     };
   }
-  if (set === 'cities') {
-    return { borders: true, pins: list.map((it): Pin => ({ at: it.at, kind: 'dot', color: m.get(it.id) === 'unseen' ? '#B9B0A0' : M_HEX[m.get(it.id)!] })) };
+  if (set === 'cities' || set === 'peaks') {
+    const peak = set === 'peaks';
+    return {
+      borders: !peak,
+      relief: peak,
+      pins: list.map((it): Pin => ({ at: it.at, kind: peak ? 'peak' : 'dot', color: m.get(it.id) === 'unseen' ? (peak ? '#8A6A43' : '#B9B0A0') : M_HEX[m.get(it.id)!] })),
+    };
   }
   const water = set === 'seas' || set === 'lakes' || set === 'straits';
   const physical: PhysicalDraw[] = list.map((it) => {
     const s = m.get(it.id)!;
-    const col = s === 'unseen' ? (water ? '#9DB3C1' : '#B9AD97') : M_HEX[s];
-    if (it.shape === 'line') return { id: it.id, stroke: col, width: s === 'unseen' ? 2 : 3 };
-    if (set === 'straits') return { id: it.id, fill: col, stroke: col, width: 5 };
+    // Water shapes sit on a blue sea, so unmet ones get a deeper blue and a clear edge to stand out.
+    const col = s === 'unseen' ? (water ? '#2F6F9C' : '#B9AD97') : M_HEX[s];
+    if (it.shape === 'line') return { id: it.id, stroke: s === 'unseen' ? '#3F86B8' : col, width: s === 'unseen' ? 2 : 3 };
+    if (set === 'straits') return { id: it.id, fill: col, stroke: col, width: 7 };
+    if (water) return { id: it.id, fill: alpha(col, s === 'unseen' ? 0.22 : 0.65), stroke: alpha(col, s === 'unseen' ? 0.75 : 1), width: s === 'unseen' ? 1.5 : 2 };
     return { id: it.id, fill: alpha(col, s === 'unseen' ? 0.25 : 0.6), stroke: alpha(col, 0.9), width: 1 };
   });
-  return { borders: set === 'provinces', relief: set === 'ranges', physical };
+  // Straits are small, so a ring around each one helps the eye find it.
+  const circles = set === 'straits' ? list.map((it) => ({ at: it.at, km: 60, px: 13, color: m.get(it.id) === 'unseen' ? '#2F6F9C' : M_HEX[m.get(it.id)!] })) : undefined;
+  return { borders: set === 'provinces', relief: set === 'ranges', physical, circles };
 }

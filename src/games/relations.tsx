@@ -11,7 +11,7 @@ import { seeded, shuffle, sample, pick, type Rand } from '../lib/rand';
 import { km, arc, fmtKm, fmtNum } from '../map/geo';
 import { merge, GOOD, BAD, HI, alpha } from '../map/scenes';
 import type { MapHandle, Scene } from '../map/MapView';
-import { GameMap, unionBox } from './mapkit';
+import { GameMap, unionBox, Crosshair, useAim, AIM_FILL } from './mapkit';
 import { pinScore } from './mapgames';
 import { useRound, Summary, byId, type GameProps } from './common';
 import { W } from '../wiki/Wiki';
@@ -71,7 +71,7 @@ export function AnchorPin({ cfg, data, exit, again }: GameProps) {
       title={`Anchor Pin · ${anchor.name}`}
       float
       score={<span className="num">{total} pts</span>}
-      meta={<span className="num">{Math.min(r.i + 1, r.total)} / {r.total}</span>}
+      meta={<span className="num">{Math.min(r.i + 1, r.total)} of {r.total}</span>}
       progress={r.progress}
       onClose={exit}
       fixed
@@ -165,7 +165,7 @@ export function FurtherNorth({ cfg, data, exit, again }: GameProps) {
   return (
     <GameFrame
       title="Further North"
-      meta={<span className="num">{r.i + 1} / {r.total}</span>}
+      meta={<span className="num">{r.i + 1} of {r.total}</span>}
       progress={r.progress}
       onClose={exit}
       fixed
@@ -289,7 +289,7 @@ function StraightLineRound({ qs, data, exit, again }: { qs: LineQ[]; data: Atlas
   return (
     <GameFrame
       title="Straight Line"
-      meta={<span className="num">{r.i + 1} / {r.total}</span>}
+      meta={<span className="num">{r.i + 1} of {r.total}</span>}
       progress={r.progress}
       onClose={exit}
       fixed
@@ -364,6 +364,7 @@ export function BorderRun({ cfg, data, exit, again }: GameProps) {
   const [gaveUp, setGaveUp] = useState(false);
   const map = useRef<MapHandle>(null);
   const q = r.q;
+  const [aimId, onView] = useAim(map, (a) => a.hit, !r.result);
   useEffect(() => {
     if (q) setPath([q.a.id]);
   }, [q]);
@@ -373,11 +374,11 @@ export function BorderRun({ cfg, data, exit, again }: GameProps) {
     const best = new Set(gaveUp ? q.best : []);
     return merge({
       borders: true,
-      countryFill: (id) => (id === q.a.id ? '#1F5F8B' : id === q.b.id ? HI : on.has(id) ? '#86C5B6' : best.has(id) ? '#F2C46D' : undefined),
+      countryFill: (id) => (id === q.a.id ? '#1F5F8B' : id === q.b.id ? HI : on.has(id) ? '#86C5B6' : best.has(id) ? '#F2C46D' : id === aimId && !r.result ? AIM_FILL : undefined),
       markers: data.countries.filter((c) => c.size < 75 && c.main).map((c) => ({ id: c.id, at: c.at, fill: on.has(c.id) ? '#86C5B6' : '#FBFAF6' })),
       labels: [q.a, q.b].map((c) => ({ at: c.at, text: c.name })),
     });
-  }, [q, path, gaveUp]);
+  }, [q, path, gaveUp, aimId, r.result]);
   if (r.done) return <Summary title="Border Run" results={r.results} exit={exit} again={again} />;
   const cur = q!;
   const last = path[path.length - 1];
@@ -412,7 +413,7 @@ export function BorderRun({ cfg, data, exit, again }: GameProps) {
   return (
     <GameFrame
       title="Border Run"
-      meta={<span className="num">{r.i + 1} / {r.total}</span>}
+      meta={<span className="num">{r.i + 1} of {r.total}</span>}
       progress={r.progress}
       onClose={exit}
       fixed
@@ -426,17 +427,30 @@ export function BorderRun({ cfg, data, exit, again }: GameProps) {
           </>
         ) : (
           <>
-            <div className="flash">{msg || `You're in ${ids.get(last)?.name}. Tap a neighbouring country`}</div>
+            <div className="flash">{msg || `You're in ${ids.get(last)?.name}. Put the crosshair on a neighbouring country`}</div>
             <div className="row">
-              <button className="btn ghost" disabled={path.length < 2} onClick={() => setPath(path.slice(0, -1))}><Icon name="back" /> Undo</button>
+              <button className="btn ghost" style={{ flex: 'none', width: 56, padding: 0 }} aria-label="Undo" disabled={path.length < 2} onClick={() => setPath(path.slice(0, -1))}><Icon name="back" /></button>
               <button className="btn ghost" onClick={giveUp}>Show a route</button>
+              <button className="btn" disabled={!aimId || aimId === last} onClick={() => { const a = map.current?.aim(); tap(a?.at ?? cur.a.at, a?.hit); }}>Cross</button>
             </div>
           </>
         )
       }
     >
       <Prompt q={<>{cur.a.name} to {cur.b.name}</>} hint={`Cross land borders only · ${steps} so far`} />
-      <GameMap ref={map} key={cur.a.id + cur.b.id} scene={scene} onTap={tap} box={unionBox([cur.a, cur.b])} label={`Map from ${cur.a.name} to ${cur.b.name}`} />
+      <GameMap
+        ref={map}
+        key={cur.a.id + cur.b.id}
+        scene={scene}
+        onView={onView}
+        overlay={r.result ? undefined : <Crosshair />}
+        onTap={(p) => {
+          const m = map.current;
+          if (!r.result && m) m.flyTo(p, m.view().zoom, 300);
+        }}
+        box={unionBox([cur.a, cur.b])}
+        label={`Map from ${cur.a.name} to ${cur.b.name}. Move it so the crosshair sits on the next country`}
+      />
     </GameFrame>
   );
 }
@@ -501,7 +515,7 @@ export function NeighbourRing({ cfg, data, exit, again }: GameProps) {
   return (
     <GameFrame
       title="Neighbour Ring"
-      meta={<span className="num">{found.size} / {cur.neighbours.length}</span>}
+      meta={<span className="num">{found.size} of {cur.neighbours.length}</span>}
       progress={r.progress}
       onClose={exit}
       fixed
@@ -611,7 +625,7 @@ export function Joins({ cfg, data, exit, again }: GameProps) {
   return (
     <GameFrame
       title="Joins"
-      meta={<span className="num">{r.i + 1} / {r.total}</span>}
+      meta={<span className="num">{r.i + 1} of {r.total}</span>}
       progress={r.progress}
       onClose={exit}
       fixed
@@ -701,7 +715,7 @@ export function LineUp({ cfg, data, exit, again }: GameProps) {
   return (
     <GameFrame
       title="Line Them Up"
-      meta={<span className="num">{r.i + 1} / {r.total}</span>}
+      meta={<span className="num">{r.i + 1} of {r.total}</span>}
       progress={r.progress}
       onClose={exit}
       footer={

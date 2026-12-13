@@ -1,4 +1,4 @@
-import { forwardRef, useEffect, useImperativeHandle, useRef } from 'react';
+import { forwardRef, useCallback, useEffect, useImperativeHandle, useRef, useState } from 'react';
 import type React from 'react';
 import { MapView, type MapHandle, type ProjectionKind, type Scene } from '../map/MapView';
 import { Icon } from '../ui/Icon';
@@ -24,8 +24,9 @@ export const GameMap = forwardRef<
     style?: React.CSSProperties;
     /** drawn over the map, centred */
     overlay?: React.ReactNode;
+    onView?: (center: LonLat, zoom: number) => void;
   }
->(function GameMap({ scene, onTap, box, projection, center, zoom, controls = true, interactive = true, azKm, label, style, overlay }, ref) {
+>(function GameMap({ scene, onTap, box, projection, center, zoom, controls = true, interactive = true, azKm, label, style, overlay, onView }, ref) {
   const m = useRef<MapHandle>(null);
   useImperativeHandle(ref, () => m.current!);
   useEffect(() => {
@@ -34,7 +35,7 @@ export const GameMap = forwardRef<
   const proj = projection ?? getSettings().view;
   return (
     <div style={{ position: 'relative', flex: 1, minHeight: 0, display: 'flex', ...style }}>
-      <MapView ref={m} scene={scene} onTap={onTap} projection={proj} center={center ?? [10, 25]} zoom={zoom ?? (proj === 'flat' ? 1 : 0.95)} interactive={interactive} azKm={azKm} ariaLabel={label} />
+      <MapView ref={m} scene={scene} onTap={onTap} projection={proj} center={center ?? [10, 25]} zoom={zoom ?? (proj === 'flat' ? 1 : 0.95)} interactive={interactive} azKm={azKm} ariaLabel={label} onView={onView} />
       {overlay}
       {controls && interactive && (
         <div className="mapctl">
@@ -148,14 +149,54 @@ export function poolScene(pool: Item[], data: AtlasData, colourOf: (it: Item) =>
   };
 }
 
-/** A crosshair in the middle of the map; the pin goes where it points. */
+/** A crosshair in the middle of the map: two thin lines. The pin goes where they cross. */
 export function Crosshair() {
   return (
     <div className="crosshair" aria-hidden="true">
-      <svg viewBox="0 0 40 40" width="40" height="40">
-        <path d="M20 4v11M20 25v11M4 20h11M25 20h11" stroke="#fff" strokeWidth="3" strokeOpacity="0.9" strokeLinecap="round" />
-        <path d="M20 4v11M20 25v11M4 20h11M25 20h11" stroke="#18222E" strokeWidth="1.25" strokeLinecap="round" />
+      <svg viewBox="0 0 28 28" width="28" height="28">
+        <path d="M14 2v24M2 14h24" stroke="#fff" strokeWidth="3" strokeOpacity="0.85" />
+        <path d="M14 2v24M2 14h24" stroke="#18222E" strokeWidth="1.25" />
       </svg>
     </div>
   );
+}
+
+/** Soft blue for what sits under the crosshair. */
+export const AIM_FILL = 'rgba(31,95,139,0.26)';
+export const AIM_LINE = '#1F5F8B';
+
+/** The part of a scene that marks what is under the crosshair, without naming it. */
+export function aimPart(it: Item): Partial<Scene> {
+  if (it.shape === 'country' && it.set !== 'capitals') return { countryFill: (id) => (id === it.id ? AIM_FILL : undefined) };
+  if (it.set === 'capitals' || it.shape === 'point') return { circles: [{ at: it.at, km: 20, px: 12, color: AIM_LINE }] };
+  if (it.shape === 'line') return { physical: [{ id: it.id, stroke: AIM_LINE, width: 4 }] };
+  return { physical: [{ id: it.id, fill: AIM_FILL, stroke: AIM_LINE, width: it.set === 'straits' ? 6 : 2 }] };
+}
+
+/** Shades the country under the crosshair. */
+export function aimCountry(id: string | undefined): Partial<Scene> {
+  return id ? { countryFill: (c) => (c === id ? AIM_FILL : undefined) } : {};
+}
+
+/**
+ * Follows what is under the crosshair as the map moves. compute turns the map's
+ * middle point into a key (a country id, an item key); the game only re-renders
+ * when that key changes.
+ */
+export function useAim(map: React.RefObject<MapHandle | null>, compute: (a: { at: LonLat; hit: string | undefined; zoom: number }) => string | undefined, active = true) {
+  const [k, setK] = useState<string | undefined>();
+  const fn = useRef(compute);
+  fn.current = compute;
+  const on = useRef(active);
+  on.current = active;
+  const onView = useCallback(() => {
+    const m = map.current;
+    if (!m || !on.current) return;
+    const a = m.aim();
+    setK(fn.current({ ...a, zoom: m.view().zoom }));
+  }, [map]);
+  useEffect(() => {
+    if (active) onView();
+  }, [active, onView]);
+  return [active ? k : undefined, onView] as const;
 }
