@@ -96,9 +96,10 @@ export function AnswerBox<T extends Answerable>({
   extra?: ReactNode;
 }) {
   const [v, setV] = useState('');
-  const [sel, setSel] = useState(0);
+  const [sel, setSel] = useState(-1);
   const ref = useRef<HTMLInputElement>(null);
-  const sug = useMemo(() => (v.trim() ? suggest(v, pool, 4) : []), [v, pool]);
+  // Suggestions help with spelling, so they wait for a few letters and never give the answer away
+  const sug = useMemo(() => (fold(v).length >= 3 ? suggest(v, pool, 4) : []), [v, pool]);
   useEffect(() => {
     if (hintText != null) setV(hintText);
   }, [hintText]);
@@ -106,12 +107,13 @@ export function AnswerBox<T extends Answerable>({
     if (autoFocus) ref.current?.focus({ preventScroll: true });
   }, []);
   const submit = (it?: T) => {
-    const raw = it ? it.name : v;
+    const picked = it ?? (sel >= 0 ? sug[sel] : undefined);
+    const raw = picked ? picked.name : v;
     if (!raw.trim()) return;
-    const found = it ?? (sug[sel] && fold(sug[sel].name) === fold(raw) ? sug[sel] : pool.find((p) => matches(raw, p)) ?? null);
+    const found = picked ?? pool.find((p) => matches(raw, p)) ?? null;
     onSubmit(found, raw);
     if (clearOnSubmit) setV('');
-    setSel(0);
+    setSel(-1);
     ref.current?.focus({ preventScroll: true });
   };
   const showSug = sug.length > 0 && !(sug.length === 1 && fold(sug[0].name) === fold(v));
@@ -140,12 +142,12 @@ export function AnswerBox<T extends Answerable>({
             enterKeyHint="go"
             onChange={(e) => {
               setV(e.target.value);
-              setSel(0);
+              setSel(-1);
             }}
             onKeyDown={(e) => {
               if (e.key === 'Enter') submit();
               if (e.key === 'ArrowDown') setSel((s) => Math.min(sug.length - 1, s + 1));
-              if (e.key === 'ArrowUp') setSel((s) => Math.max(0, s - 1));
+              if (e.key === 'ArrowUp') setSel((s) => Math.max(-1, s - 1));
             }}
           />
         </label>
