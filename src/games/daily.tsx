@@ -8,7 +8,7 @@ import { seeded, pick, shuffle } from '../lib/rand';
 import { km, bearing, distShapes, fmtKm, fmtNum } from '../map/geo';
 import { merge, GOOD, HI } from '../map/scenes';
 import type { MapHandle, Pin } from '../map/MapView';
-import { GameMap } from './mapkit';
+import { GameMap, Crosshair } from './mapkit';
 import { Outline, pinScore } from './mapgames';
 import { byId, Ring, type GameProps } from './common';
 import { loadDaily, saveDaily, prettyDate } from '../store/daily';
@@ -50,38 +50,18 @@ function mystery(data: AtlasData, game: string, cfg: GameProps['cfg']) {
   return order[Math.max(0, ['bearing', 'warmer', 'clues'].indexOf(game))];
 }
 
-async function share(text: string): Promise<string> {
-  try {
-    if (navigator.share) {
-      await navigator.share({ text });
-      return '';
-    }
-  } catch {
-    return '';
-  }
-  try {
-    await navigator.clipboard.writeText(text);
-    return 'Copied to the clipboard';
-  } catch {
-    return 'Could not copy';
-  }
-}
-
-function EndFooter({ cfg, title, text, exit, again, children }: { cfg: GameProps['cfg']; title: string; text: string; exit: () => void; again: () => void; children: ReactNode }) {
-  const [msg, setMsg] = useState('');
-  const head = cfg.daily ? `Atlas ${title} · ${prettyDate(cfg.daily)}` : `Atlas ${title} · practice`;
+function EndFooter({ cfg, exit, again, children }: { cfg: GameProps['cfg']; exit: () => void; again: () => void; children: ReactNode }) {
   return (
     <>
       {children}
-      {msg && <div className="flash">{msg}</div>}
-      <div className="row">
-        <button className="btn ghost" onClick={exit}>Done</button>
-        {cfg.daily ? (
-          <button className="btn" onClick={async () => setMsg(await share(`${head}\n${text}`))}><Icon name="share" /> Share</button>
-        ) : (
+      {cfg.daily ? (
+        <button className="btn block" onClick={exit}>Done</button>
+      ) : (
+        <div className="row">
+          <button className="btn ghost" onClick={exit}>Done</button>
           <button className="btn" onClick={again}><Icon name="refresh" /> Another</button>
-        )}
-      </div>
+        </div>
+      )}
     </>
   );
 }
@@ -119,7 +99,6 @@ export function Bearing({ cfg, data, exit, again }: GameProps) {
     save({ guesses: gs }, w || gs.length >= max, w, w ? `Found in ${gs.length} of ${max}` : `It was ${target.name}`);
   };
   const outline = hi?.get(target.id) ?? shapes?.countries.get(target.id);
-  const shareText = `${won ? rows.length : 'X'}/${max}\n` + rows.map((r) => (r.hit ? '✓ found' : `${r.dir} ${fmtKm(r.d)}`)).join('\n');
   return (
     <GameFrame
       title="Bearing"
@@ -128,7 +107,7 @@ export function Bearing({ cfg, data, exit, again }: GameProps) {
       onClose={exit}
       footer={
         done ? (
-          <EndFooter cfg={cfg} title="Bearing" text={shareText} exit={exit} again={again}>
+          <EndFooter cfg={cfg} exit={exit} again={again}>
             <Feedback tone={won ? 'good' : 'bad'}>{won ? <>Found <b>{target.name}</b> in {rows.length}</> : <>It was <b>{target.name}</b></>}</Feedback>
           </EndFooter>
         ) : loaded ? (
@@ -222,7 +201,7 @@ export function Warmer({ cfg, data, exit, again }: GameProps) {
       fixed
       footer={
         won ? (
-          <EndFooter cfg={cfg} title="Warmer" text={`Found in ${st.guesses.length} guesses`} exit={exit} again={again}>
+          <EndFooter cfg={cfg} exit={exit} again={again}>
             <Feedback tone="good">Found <b>{target.name}</b> in {st.guesses.length} guesses</Feedback>
           </EndFooter>
         ) : loaded ? (
@@ -280,8 +259,6 @@ export function Clues({ cfg, data, exit, again }: GameProps) {
     const w = c.id === target.id;
     save({ guesses: gs }, w || gs.length >= max, w, w ? `Found in ${gs.length} of ${max}` : `It was ${target.name}`);
   };
-  const sym = (s: string) => (s === 'up' ? '↑' : s === 'down' ? '↓' : '=');
-  const shareText = `${won ? rows.length : 'X'}/${max}\n` + rows.map((r) => (r.hit ? '✓ found' : `${r.region === 'same' ? 'region ✓' : r.region === 'near' ? 'region ~' : 'region ✗'} · people ${sym(r.pop)} · area ${sym(r.area)}`)).join('\n');
   return (
     <GameFrame
       title="Clues"
@@ -290,7 +267,7 @@ export function Clues({ cfg, data, exit, again }: GameProps) {
       onClose={exit}
       footer={
         done ? (
-          <EndFooter cfg={cfg} title="Clues" text={shareText} exit={exit} again={again}>
+          <EndFooter cfg={cfg} exit={exit} again={again}>
             <Feedback tone={won ? 'good' : 'bad'}>{won ? <>Found <b>{target.name}</b> in {rows.length}</> : <>It was <b>{target.name}</b></>}</Feedback>
           </EndFooter>
         ) : loaded ? (
@@ -335,8 +312,8 @@ export function FiveTaps({ cfg, data, exit, again }: GameProps) {
       .slice(0, 5);
   }, [data, cfg]);
   const { st, save, loaded } = useDaily<{ taps: (LonLat | null)[] }>('five-taps', cfg, { taps: [] });
-  const [pin, setPin] = useState<LonLat | null>(null);
   const [show, setShow] = useState(false);
+  const [pick, setPick] = useState<number | null>(null);
   const tapMap = useRef<MapHandle>(null);
   const i = st.taps.length;
   const done = i >= 5 && !show;
@@ -347,36 +324,49 @@ export function FiveTaps({ cfg, data, exit, again }: GameProps) {
     const lines: { coords: LonLat[]; color: string; width: number; dash: number[] }[] = [];
     if (done) {
       st.taps.forEach((t, k) => {
+        if (pick !== null && pick !== k) return;
         pins.push({ at: cities[k].at, kind: 'dot' as const, color: GOOD, label: cities[k].name });
         if (t) {
-          pins.push({ at: t, kind: 'dot' as const, color: HI });
-          lines.push({ coords: [t, cities[k].at] as LonLat[], color: '#18222E', width: 1.5, dash: [4, 4] });
+          pins.push({ at: t, kind: pick === k ? ('pin' as const) : ('dot' as const), color: HI });
+          lines.push({ coords: [t, cities[k].at] as LonLat[], color: '#18222E', width: pick === k ? 2 : 1.5, dash: [4, 4] });
         }
       });
-    } else {
-      if (pin) pins.push({ at: pin, kind: 'pin' as const, color: show ? HI : HI });
-      if (show && i > 0) {
-        const c = cities[i - 1];
-        pins.push({ at: c.at, kind: 'dot' as const, color: GOOD, label: c.name });
-        const t = st.taps[i - 1];
-        if (t) lines.push({ coords: [t, c.at] as LonLat[], color: '#18222E', width: 2, dash: [5, 5] });
-      }
+    } else if (show && i > 0) {
+      const c = cities[i - 1];
+      const t = st.taps[i - 1];
+      if (t) pins.push({ at: t, kind: 'pin' as const, color: HI });
+      pins.push({ at: c.at, kind: 'dot' as const, color: GOOD, label: c.name });
+      if (t) lines.push({ coords: [t, c.at] as LonLat[], color: '#18222E', width: 2, dash: [5, 5] });
     }
     return merge({ borders: true, pins, lines });
-  }, [pin, show, st.taps, done]);
+  }, [show, st.taps, done, pick]);
   if (!loaded) return <GameFrame title="Five Taps" onClose={exit}><div className="center" style={{ flex: 1 }}><div className="spin" /></div></GameFrame>;
   // While the last answer shows, keep naming that city, not the next one.
   const cur = show && i > 0 ? cities[i - 1] : cities[Math.min(i, 4)];
   const confirm = () => {
-    if (!pin) return;
-    const taps = [...st.taps, pin];
+    const m = tapMap.current;
+    if (!m) return;
+    const at = m.view().center;
+    const taps = [...st.taps, at];
     const tot = taps.reduce((a, t, k) => a + (t ? pinScore(km(t, cities[k].at), 400) : 0), 0);
     save({ taps }, taps.length >= 5, true, `${tot} of 500 points`);
     setShow(true);
-    tapMap.current?.fitPoints(pin, cities[taps.length - 1].at);
+    m.fitPoints(at, cities[taps.length - 1].at);
+  };
+  const review = (k: number) => {
+    const m = tapMap.current;
+    if (pick === k) {
+      setPick(null);
+      if (m) m.flyTo(m.view().center, 1, 700);
+      return;
+    }
+    setPick(k);
+    const t = st.taps[k];
+    if (m) t ? m.fitPoints(t, cities[k].at) : m.flyTo(cities[k].at, 3, 700);
   };
   const last = i > 0 ? { c: cities[i - 1], d: st.taps[i - 1] ? km(st.taps[i - 1]!, cities[i - 1].at) : 0, s: scores[i - 1] } : null;
   const ids = byId(data);
+  const placing = !show && !done;
   return (
     <GameFrame
       title="Five Taps"
@@ -386,27 +376,52 @@ export function FiveTaps({ cfg, data, exit, again }: GameProps) {
       fixed
       footer={
         done ? (
-          <EndFooter cfg={cfg} title="Five Taps" text={`${total}/500\n${scores.map((s) => String(s).padStart(3, ' ')).join(' · ')}`} exit={exit} again={again}>
-            <div className="card tight row">
-              <Ring value={total / 500} size={52} />
-              <div className="grow">
-                <div className="title num">{total} of 500</div>
-                <div className="muted num">{scores.join(' · ')}</div>
-              </div>
+          <EndFooter cfg={cfg} exit={exit} again={again}>
+            <div className="reviewlist">
+              {cities.map((c, k) => {
+                const t = st.taps[k];
+                return (
+                  <button key={c.name + k} className={pick === k ? 'on' : ''} onClick={() => review(k)} aria-pressed={pick === k}>
+                    <span className="n">{k + 1}</span>
+                    <span className="grow">{c.name}</span>
+                    <span className="muted num">{t ? fmtKm(km(t, c.at)) : 'no pin'}</span>
+                    <span className="pts num">{scores[k]}</span>
+                  </button>
+                );
+              })}
             </div>
           </EndFooter>
         ) : show && last ? (
           <>
-            <Feedback tone={last.s >= 50 ? 'good' : 'bad'} icon="pin"><b>{last.c.name}</b>: {fmtKm(last.d)} off · <b>{last.s}</b> points</Feedback>
-            <button className="btn block" onClick={() => { setShow(false); setPin(null); if (i >= 5) { const m = tapMap.current; if (m) m.flyTo(m.view().center, 1, 700); } }}>{i >= 5 ? 'See your score' : <>Next city <Icon name="next" /></>}</button>
+            <Feedback tone={last.s >= 50 ? 'good' : 'bad'} icon="pin"><span><b>{last.c.name}</b>: {fmtKm(last.d)} off · <b>{last.s}</b> points</span></Feedback>
+            <button className="btn block" onClick={() => { setShow(false); if (i >= 5) { const m = tapMap.current; if (m) m.flyTo(m.view().center, 1, 700); } }}>{i >= 5 ? 'See your score' : <>Next city <Icon name="next" /></>}</button>
           </>
         ) : (
-          <button className="btn block amber" disabled={!pin} onClick={confirm}><Icon name="pin" /> {pin ? 'Drop the pin here' : 'Tap the map to place a pin'}</button>
+          <button className="btn block amber" onClick={confirm}><Icon name="pin" /> Place pin</button>
         )
       }
     >
-      <Prompt q={done ? 'Your five taps' : `${cur.name}, ${ids.get(cur.country)?.name}`} hint={done ? undefined : `City ${Math.min(show ? i : i + 1, 5)} of 5 · up to 100 points`} />
-      <GameMap ref={tapMap} scene={scene} onTap={(p) => !show && !done && setPin(p)} label="World map for placing pins" />
+      {done ? (
+        <div className="scorehead">
+          <Ring value={total / 500} size={52} />
+          <div className="grow">
+            <div className="title num">{total} of 500</div>
+            <div className="muted">Tap a city to see your pin</div>
+          </div>
+        </div>
+      ) : (
+        <Prompt q={`${cur.name}, ${ids.get(cur.country)?.name}`} hint={`City ${Math.min(show ? i : i + 1, 5)} of 5 · up to 100 points`} />
+      )}
+      <GameMap
+        ref={tapMap}
+        scene={scene}
+        overlay={placing ? <Crosshair /> : undefined}
+        onTap={(p) => {
+          const m = tapMap.current;
+          if (placing && m) m.flyTo(p, m.view().zoom, 350);
+        }}
+        label="World map for placing pins. Move the map so the crosshair sits on the city."
+      />
     </GameFrame>
   );
 }

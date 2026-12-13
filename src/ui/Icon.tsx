@@ -8,6 +8,7 @@ const P: Record<string, string> = {
   close: 'M18 6 6 18M6 6l12 12',
   back: 'm15 18-6-6 6-6',
   next: 'm9 18 6-6-6-6',
+  grip: 'M5 9h14M5 15h14',
   search: 'M11 3a8 8 0 1 0 0 16 8 8 0 0 0 0-16zM21 21l-4.3-4.3',
   type: 'M4 7V4h16v3M9 20h6M12 4v16',
   target: 'M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zM12 6a6 6 0 1 0 0 12 6 6 0 0 0 0-12zM12 10a2 2 0 1 0 0 4 2 2 0 0 0 0-4z',

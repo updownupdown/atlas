@@ -1,4 +1,5 @@
 import { forwardRef, useEffect, useImperativeHandle, useRef } from 'react';
+import type React from 'react';
 import { MapView, type MapHandle, type ProjectionKind, type Scene } from '../map/MapView';
 import { Icon } from '../ui/Icon';
 import type { AtlasData, LonLat, Shapes } from '../data/atlas';
@@ -21,8 +22,10 @@ export const GameMap = forwardRef<
     azKm?: number;
     label?: string;
     style?: React.CSSProperties;
+    /** drawn over the map, centred */
+    overlay?: React.ReactNode;
   }
->(function GameMap({ scene, onTap, box, projection, center, zoom, controls = true, interactive = true, azKm, label, style }, ref) {
+>(function GameMap({ scene, onTap, box, projection, center, zoom, controls = true, interactive = true, azKm, label, style, overlay }, ref) {
   const m = useRef<MapHandle>(null);
   useImperativeHandle(ref, () => m.current!);
   useEffect(() => {
@@ -32,6 +35,7 @@ export const GameMap = forwardRef<
   return (
     <div style={{ position: 'relative', flex: 1, minHeight: 0, display: 'flex', ...style }}>
       <MapView ref={m} scene={scene} onTap={onTap} projection={proj} center={center ?? [10, 25]} zoom={zoom ?? (proj === 'flat' ? 1 : 0.95)} interactive={interactive} azKm={azKm} ariaLabel={label} />
+      {overlay}
       {controls && interactive && (
         <div className="mapctl">
           <button className="iconbtn" aria-label="Zoom in" onClick={() => { const v = m.current!.view(); m.current!.flyTo(v.center, v.zoom * 1.8, 300); }}>
@@ -142,4 +146,19 @@ export function poolScene(pool: Item[], data: AtlasData, colourOf: (it: Item) =>
     }),
     circles: s0.set === 'straits' ? pool.map((it) => ({ at: it.at, km: 70, color: colourOf(it) ?? '#8FB0C4' })) : undefined,
   };
+}
+
+/** A crosshair in the middle of the map; the pin goes where it points. */
+export function Crosshair() {
+  return (
+    <div className="crosshair" aria-hidden="true">
+      <svg viewBox="0 0 64 64" width="64" height="64">
+        <circle cx="32" cy="32" r="13" fill="none" stroke="#fff" strokeWidth="5" />
+        <circle cx="32" cy="32" r="13" fill="none" stroke="#D9732B" strokeWidth="2.5" />
+        <path d="M32 4v15M32 45v15M4 32h15M45 32h15" stroke="#fff" strokeWidth="5" strokeLinecap="round" />
+        <path d="M32 4v15M32 45v15M4 32h15M45 32h15" stroke="#18222E" strokeWidth="2" strokeLinecap="round" />
+        <circle cx="32" cy="32" r="2.5" fill="#D9732B" stroke="#fff" strokeWidth="1.5" />
+      </svg>
+    </div>
+  );
 }

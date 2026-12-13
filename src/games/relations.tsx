@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { geoContains } from 'd3-geo';
 import { GameFrame, Prompt, Feedback, AnswerBox } from '../ui/kit';
 import { Icon } from '../ui/Icon';
+import { DragList } from '../ui/DragList';
 import { useShapes } from '../data/useAtlas';
 import type { AtlasData, City, Country, LonLat, Place, Shapes } from '../data/atlas';
 import { items } from '../data/sets';
@@ -655,21 +656,17 @@ const SORT_Q: Record<Sort, string> = { pop: 'Most people to fewest', area: 'Larg
 export function LineUp({ cfg, data, exit, again }: GameProps) {
   const [qs] = useState(() => makeLineUpQs(data, cfg.n, seeded(cfg.seed)));
   const r = useRound(qs);
-  const [order, setOrder] = useState<string[]>([]);
+  const [order, setOrder] = useState<LineUpQ['things'] | null>(null);
   const q = r.q;
   if (r.done) return <Summary title="Line Them Up" results={r.results} exit={exit} again={again} />;
   const cur = q!;
-  const truth = [...cur.things].sort((a, b) => b.v - a.v).map((t) => t.id);
-  const tap = (id: string) => {
-    if (r.result) return;
-    if (order.includes(id)) setOrder(order.filter((x) => x !== id));
-    else setOrder([...order, id]);
-  };
+  const list = order ?? cur.things;
+  const truth = [...cur.things].sort((a, b) => b.v - a.v);
   const check = () => {
-    const right = order.filter((id, i) => truth[i] === id).length;
+    const right = list.filter((t, i) => truth[i].id === t.id).length;
     r.answer({ name: SORT_Q[cur.by], ok: right === 4, detail: `${right} of 4 in place` });
   };
-  const shown = r.result ? truth.map((id) => cur.things.find((t) => t.id === id)!) : cur.things;
+  const ends: Record<Sort, [string, string]> = { pop: ['Most people', 'Fewest'], area: ['Largest', 'Smallest'], lat: ['Furthest north', 'Furthest south'] };
   return (
     <GameFrame
       title="Line Them Up"
@@ -679,47 +676,45 @@ export function LineUp({ cfg, data, exit, again }: GameProps) {
       footer={
         r.result ? (
           <>
-            <Feedback tone={r.result.ok ? 'good' : 'bad'}>{r.result.ok ? 'All four in order' : <>{r.result.detail}. The right order is shown</>}</Feedback>
-            <button className="btn block" onClick={() => { setOrder([]); r.next(); }}>Next <Icon name="next" /></button>
+            <Feedback tone={r.result.ok ? 'good' : 'bad'}><span>{r.result.ok ? 'All four in order' : <>{r.result.detail}. The right order is shown</>}</span></Feedback>
+            <button className="btn block" onClick={() => { setOrder(null); r.next(); }}>Next <Icon name="next" /></button>
           </>
         ) : (
-          <div className="row">
-            <button className="btn ghost" disabled={!order.length} onClick={() => setOrder([])}>Clear</button>
-            <button className="btn amber" disabled={order.length < 4} onClick={check}>{order.length < 4 ? `Tap ${4 - order.length} more` : 'Check order'}</button>
-          </div>
+          <button className="btn block amber" onClick={check}>Check order</button>
         )
       }
     >
-      <Prompt q={SORT_Q[cur.by]} hint="Tap them in order. Tap again to take one back" />
-      {r.result ? (
+      <Prompt q={SORT_Q[cur.by]} hint={r.result ? undefined : 'Drag the places into order'} />
+      {r.result && (
         <div className="minimap tall">
           <GameMap
             key={'lu' + r.i}
-            scene={merge({ borders: true, pins: shown.map((t, i) => ({ at: t.at, kind: 'dot' as const, color: order[i] === t.id ? GOOD : BAD, label: `${i + 1} ${t.name}` })) })}
-            box={unionBox(shown.map((t) => ({ at: t.at, bbox: [t.at[0] - 4, t.at[1] - 4, t.at[0] + 4, t.at[1] + 4] as [number, number, number, number] })))}
+            scene={merge({ borders: true, pins: truth.map((t, i) => ({ at: t.at, kind: 'dot' as const, color: list[i].id === t.id ? GOOD : BAD, label: `${i + 1} ${t.name}` })) })}
+            box={unionBox(truth.map((t) => ({ at: t.at, bbox: [t.at[0] - 4, t.at[1] - 4, t.at[0] + 4, t.at[1] + 4] as [number, number, number, number] })))}
             controls={false}
             label="Map of the four places"
           />
         </div>
-      ) : (
-        <div className="fn-hint"><Icon name="sort" /><span>{cur.by === 'lat' ? 'Picture them on the globe, from the top down.' : 'Go with your best sense of scale. The numbers show after you check.'}</span></div>
       )}
-      <div className="choices low" style={{ padding: '4px 16px 8px' }}>
-        {shown.map((t, i) => {
-          const pos = order.indexOf(t.id);
-          let cls = 'choice big';
-          if (r.result) cls += order[i] === t.id ? ' good' : ' bad';
-          else if (pos >= 0) cls += ' sel';
-          return (
-            <button key={t.id} className={cls} disabled={!!r.result} onClick={() => tap(t.id)}>
-              <span className="k">{r.result ? i + 1 : pos >= 0 ? pos + 1 : ''}</span>
+      <div style={{ padding: '4px 16px 8px' }}>
+        {!r.result && <div className="lu-end muted">{ends[cur.by][0]}</div>}
+        <DragList
+          items={r.result ? truth : list}
+          onChange={setOrder}
+          disabled={!!r.result}
+          rowClass={(t, i) => (r.result ? (list[i].id === t.id ? 'good' : 'bad') : '')}
+          render={(t, i) => (
+            <>
+              <span className="k">{i + 1}</span>
               <span className="grow">
                 <b style={{ fontWeight: 600 }}>{t.name}</b>
-                {(r.result || cur.by === 'lat') && <span className="sub" style={{ display: 'block' }}>{r.result ? (cur.by === 'lat' ? `${t.sub} · ${Math.abs(t.v).toFixed(1)}°${t.v >= 0 ? 'N' : 'S'}` : t.sub) : t.sub}</span>}
+                {(r.result || cur.by === 'lat') && <span className="sub">{r.result ? (cur.by === 'lat' ? `${t.sub} · ${Math.abs(t.v).toFixed(1)}°${t.v >= 0 ? 'N' : 'S'}` : t.sub) : t.sub}</span>}
               </span>
-            </button>
-          );
-        })}
+              {r.result ? <Icon name={list[i].id === t.id ? 'check' : 'close'} /> : <span className="grip"><Icon name="grip" /></span>}
+            </>
+          )}
+        />
+        {!r.result && <div className="lu-end muted">{ends[cur.by][1]}</div>}
       </div>
     </GameFrame>
   );
