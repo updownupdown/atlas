@@ -278,6 +278,8 @@ export interface View {
   h?: number;
   /** use every point, never the lighter copies (for tests) */
   exact?: boolean;
+  /** largest error allowed on screen, in px (default a little under half a pixel) */
+  errPx?: number;
 }
 
 const MARGIN = 120;
@@ -327,7 +329,7 @@ export class GlobeFrame {
     // the lightest copy whose error stays under a fraction of a pixel
     let { v, starts } = p;
     const closed = p.closed;
-    const allow = MAX_ERR_PX / r;
+    const allow = (this.view.errPx ?? MAX_ERR_PX) / r;
     if (!this.view.exact) for (const L of p.lods) if (L.tol <= allow) ({ v, starts } = L);
     const W = this.view.w ?? 1e6, H = this.view.h ?? 1e6;
     const x0 = -MARGIN, y0 = -MARGIN, x1 = W + MARGIN, y1 = H + MARGIN;

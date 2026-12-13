@@ -143,14 +143,14 @@ export const MapView = forwardRef<MapHandle, Props>(function MapView(
     const s = st.current;
     const ms = performance.now() - t0;
     s.lastMs = ms;
-    // If detailed shapes make moving frames slow on this device, fall back to
+    // If moving frames are slow on this device, thin the shapes a little more
     // the lighter shapes while moving. Most phones never need this.
     if ((s.dragging || s.moving) && ms > 30) s.slow = Math.min(s.slow + 1, 5);
     if (perfOverlay && canvas.current) {
       const ctx = canvas.current.getContext('2d')!;
       ctx.font = '600 12px sans-serif';
       ctx.fillStyle = '#18222E';
-      ctx.fillText(`${ms.toFixed(1)} ms (shapes ${geoMs.toFixed(1)}) ${useHiNow() ? 'detail' : 'light'} ${st.current.w}x${st.current.h}@${st.current.dpr}`, 8, 16);
+      ctx.fillText(`${ms.toFixed(1)} ms (shapes ${geoMs.toFixed(1)}) ${st.current.slow >= 3 ? 'thin' : 'fine'} ${st.current.w}x${st.current.h}@${st.current.dpr}`, 8, 16);
     }
   };
 
@@ -159,7 +159,9 @@ export const MapView = forwardRef<MapHandle, Props>(function MapView(
     if (!s.hi) return false;
     // Flat maps still go through d3, which is too slow for detail while moving.
     if (props.current.projection !== 'globe') return !s.dragging && !s.moving && s.zoom >= 2.2;
-    return !(s.slow >= 3 && (s.dragging || s.moving));
+    // The globe always draws the detailed shapes, thinned to what the screen
+    // can show. On a slow device it thins them a little more while moving.
+    return true;
   };
 
   const paint = () => {
@@ -200,7 +202,7 @@ export const MapView = forwardRef<MapHandle, Props>(function MapView(
     const useHi = useHiNow();
     const cshape = (id: string) => (useHi && s.hi!.get(id)) || sh.countries.get(id);
     // On the globe, shapes go through the fast painter; flat maps use d3.
-    const gf = globe ? new GlobeFrame({ center: s.center, r, cx: proj.translate()[0], cy: proj.translate()[1], halfDiag: Math.hypot(s.w, s.h) / 2, w: s.w, h: s.h }) : null;
+    const gf = globe ? new GlobeFrame({ center: s.center, r, cx: proj.translate()[0], cy: proj.translate()[1], halfDiag: Math.hypot(s.w, s.h) / 2, w: s.w, h: s.h, errPx: s.slow >= 3 && (s.dragging || s.moving) ? 1.1 : undefined }) : null;
     const shapePath = (list: Iterable<Geo>, withLine = false): [Path2D, Path2D | null] => {
       const tg = performance.now();
       try {
