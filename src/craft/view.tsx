@@ -1,4 +1,4 @@
-import { Suspense, lazy, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { Component, Suspense, lazy, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { drawTopo, type TopoOverlay, type UV } from './draw';
 import type { Terrain } from './terrain';
 import { Icon } from '../ui/Icon';
@@ -11,6 +11,36 @@ type Place = (u: number, v: number) => [number, number];
  * A square topographic map that fills the space it is given. With `allow3D`
  * a button turns it into the same land in 3D.
  */
+let gl: boolean | null = null;
+/** Whether this device can draw 3D at all. */
+function hasWebGL() {
+  if (gl == null) {
+    try {
+      const c = document.createElement('canvas');
+      gl = !!(c.getContext('webgl2') || c.getContext('webgl'));
+    } catch {
+      gl = false;
+    }
+  }
+  return gl;
+}
+
+/** If the 3D view fails, fall back to the flat map rather than losing the game. */
+class Guard3D extends Component<{ onFail: () => void; children: ReactNode }, { failed: boolean }> {
+  state = { failed: false };
+  static getDerivedStateFromError() {
+    return { failed: true };
+  }
+  componentDidCatch(err: Error) {
+    console.error(err);
+    gl = false;
+    this.props.onFail();
+  }
+  render() {
+    return this.state.failed ? null : this.props.children;
+  }
+}
+
 export function TopoView({
   t,
   overlay,
@@ -60,16 +90,18 @@ export function TopoView({
       {size > 0 && (
         <div className={'topoframe' + (round && !three ? ' round' : '')} style={{ width: size, height: size }}>
           {three && texture ? (
-            <Suspense fallback={<div className="center" style={{ height: '100%' }}><div className="spin" /></div>}>
-              <Terrain3D t={t} texture={texture} label={`${label}, shown in 3D. Drag to turn it.`} />
-            </Suspense>
+            <Guard3D onFail={() => setThree(false)}>
+              <Suspense fallback={<div className="center" style={{ height: '100%' }}><div className="spin" /></div>}>
+                <Terrain3D t={t} texture={texture} label={`${label}, shown in 3D. Drag to turn it.`} />
+              </Suspense>
+            </Guard3D>
           ) : (
             <>
               <canvas ref={cv} role="img" aria-label={label} />
               {place && extra?.(place.f, size)}
             </>
           )}
-          {allow3D && (
+          {allow3D && hasWebGL() && (
             <button className="iconbtn topo3d" aria-pressed={three} onClick={() => setThree((x) => !x)}>
               <Icon name={three ? 'contour' : 'cube'} size={20} />
               <span>{three ? 'Map' : '3D'}</span>

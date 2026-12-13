@@ -48,12 +48,12 @@ function makeNoise(rand: Rand) {
   };
 }
 
-function fbm(noise: (x: number, y: number) => number, x: number, y: number, oct = 5) {
+function fbm(noise: (x: number, y: number) => number, x: number, y: number, oct = 4) {
   let s = 0, amp = 1, f = 1, norm = 0;
   for (let o = 0; o < oct; o++) {
     s += amp * noise(x * f + o * 17.3, y * f - o * 9.1);
     norm += amp;
-    amp *= 0.5;
+    amp *= 0.42;
     f *= 2.03;
   }
   return s / norm;
@@ -78,7 +78,7 @@ export function hills(rand: Rand, opts: { span?: number; relief?: number } = {})
   const span = opts.span ?? 3000;
   const relief = opts.relief ?? 160 + rand() * 380;
   const noise = makeNoise(rand);
-  const scale = 2.2 + rand() * 1.6;
+  const scale = 1.7 + rand() * 1.3;
   const bumps = Array.from({ length: 1 + Math.floor(rand() * 3) }, () => ({
     x: 0.15 + rand() * 0.7,
     y: 0.15 + rand() * 0.7,
@@ -102,7 +102,28 @@ export function hills(rand: Rand, opts: { span?: number; relief?: number } = {})
       z += tilt[0] * u + tilt[1] * v;
       h[j * n + i] = z;
     }
+  smooth(h, n, 2);
   return scaleTo(h, n, span, relief, 40 + rand() * 300);
+}
+
+/** A light box blur, so contours come out as clean lines rather than speckle. */
+export function smooth(h: Float32Array, n: number, passes = 1) {
+  const tmp = new Float32Array(h.length);
+  for (let p = 0; p < passes; p++) {
+    for (let j = 0; j < n; j++)
+      for (let i = 0; i < n; i++) {
+        let s = 0, c = 0;
+        for (let dj = -1; dj <= 1; dj++)
+          for (let di = -1; di <= 1; di++) {
+            const x = i + di, y = j + dj;
+            if (x < 0 || y < 0 || x >= n || y >= n) continue;
+            s += h[y * n + x];
+            c++;
+          }
+        tmp[j * n + i] = s / c;
+      }
+    h.set(tmp);
+  }
 }
 
 function scaleTo(h: Float32Array, n: number, span: number, relief: number, base: number) {
@@ -267,7 +288,7 @@ const STOPS: [number, [number, number, number]][] = [
   [0.35, [226, 232, 196]],
   [0.65, [236, 222, 186]],
   [0.85, [222, 198, 166]],
-  [1, [236, 230, 220]],
+  [1, [210, 186, 158]],
 ];
 
 export function tint(f: number): [number, number, number] {
