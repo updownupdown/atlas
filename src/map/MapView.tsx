@@ -137,6 +137,7 @@ export const MapView = forwardRef<MapHandle, Props>(function MapView(
   };
 
   const draw = () => {
+    geoMs = 0;
     const t0 = performance.now();
     paint();
     const s = st.current;
@@ -149,7 +150,7 @@ export const MapView = forwardRef<MapHandle, Props>(function MapView(
       const ctx = canvas.current.getContext('2d')!;
       ctx.font = '600 12px sans-serif';
       ctx.fillStyle = '#18222E';
-      ctx.fillText(`${ms.toFixed(1)} ms ${useHiNow() ? 'detail' : 'light'}`, 8, 16);
+      ctx.fillText(`${ms.toFixed(1)} ms (shapes ${geoMs.toFixed(1)}) ${useHiNow() ? 'detail' : 'light'} ${st.current.w}x${st.current.h}@${st.current.dpr}`, 8, 16);
     }
   };
 
@@ -201,6 +202,8 @@ export const MapView = forwardRef<MapHandle, Props>(function MapView(
     // On the globe, shapes go through the fast painter; flat maps use d3.
     const gf = globe ? new GlobeFrame({ center: s.center, r, cx: proj.translate()[0], cy: proj.translate()[1], halfDiag: Math.hypot(s.w, s.h) / 2, w: s.w, h: s.h }) : null;
     const shapePath = (list: Iterable<Geo>, withLine = false): [Path2D, Path2D | null] => {
+      const tg = performance.now();
+      try {
       const f = new Path2D();
       const l = withLine && gf ? new Path2D() : null;
       if (gf) for (const g of list) gf.add(g, f, l);
@@ -209,6 +212,7 @@ export const MapView = forwardRef<MapHandle, Props>(function MapView(
         for (const g of list) pp(g);
       }
       return [f, l];
+      } finally { geoMs += performance.now() - tg; }
     };
 
     if (sc.depth !== false && kind !== 'azimuthal') {
@@ -713,6 +717,7 @@ function drawRelief(ctx: CanvasRenderingContext2D, shapePath: (l: Iterable<Geo>,
   ctx.stroke(l ?? f);
 }
 
+let geoMs = 0;
 const perfOverlay = typeof location !== 'undefined' && location.search.includes('perf');
 
 function drawPin(ctx: CanvasRenderingContext2D, x: number, y: number, p: Pin) {
