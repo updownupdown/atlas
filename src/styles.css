@@ -477,5 +477,5 @@ html.kb .topo, html.kb .sizebox { display: none; }
 .game.float .stage > .prompt .q { font-size: 20px; }
 .game.float .footer { background: none; }
 .game.float .footer .btn { box-shadow: 0 4px 16px rgba(24, 34, 46, 0.18); }
-.game.float .mapctl { top: auto; bottom: calc(var(--ft-h, 80px) + 4px); }
+.game.float .mapctl { top: auto; bottom: calc(var(--ft-h, 80px) + 4px); transition: bottom 0.2s ease; }
 .game.float .footer .btn.ghost { background: var(--glass); backdrop-filter: blur(16px) saturate(1.4); -webkit-backdrop-filter: blur(16px) saturate(1.4); }

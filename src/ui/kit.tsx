@@ -40,13 +40,15 @@ export function GameFrame({
       return;
     }
     const set = () => {
-      if (!f.querySelector('.feedback') || !g.style.getPropertyValue('--ft-h')) g.style.setProperty('--ft-h', f.offsetHeight + 'px');
+      // With a floating footer the map already fills the stage, so the zoom
+      // buttons can always follow the footer's height.
+      if (float || !f.querySelector('.feedback') || !g.style.getPropertyValue('--ft-h')) g.style.setProperty('--ft-h', f.offsetHeight + 'px');
     };
     set();
     const ro = new ResizeObserver(set);
     ro.observe(f);
     return () => ro.disconnect();
-  }, [!!footer]);
+  }, [!!footer, float]);
   useEffect(() => {
     // The bar floats over the stage as frosted glass; the stage starts below it.
     const b = bar.current, g = game.current;
