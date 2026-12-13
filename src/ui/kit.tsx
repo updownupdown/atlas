@@ -327,10 +327,11 @@ export function Loading() {
  * Resets when the name changes.
  */
 export function useLetterHint(name: string | undefined) {
-  const [k, setK] = useState(0);
-  useEffect(() => setK(0), [name]);
+  // Tied to the name it was asked for, so a new question never starts with the last one's letters
+  const [st, setSt] = useState<{ name?: string; k: number }>({ name, k: 0 });
+  const k = st.name === name ? st.k : 0;
   const n = letterCount(name);
-  return hintOf(name, k, k > 0, !!name && k >= n, () => setK((x) => Math.min(n, x + 1)));
+  return hintOf(name, k, k > 0, !!name && k >= n, () => setSt({ name, k: Math.min(n, k + 1) }));
 }
 
 /**
