@@ -695,8 +695,8 @@ function TrueCompare({ a, b, na, nb }: { a: Geo; b: Geo; na: string; nb: string 
 
 /* ------------------------------------------------------------ Coordinates */
 
-const fmtLat = (x: number) => `${Math.abs(x)}°${x >= 0 ? 'N' : 'S'}`;
-const fmtLon = (x: number) => `${Math.abs(x)}°${x >= 0 ? 'E' : 'W'}`;
+const fmtLat = (x: number) => (x === 0 ? '0°' : `${Math.abs(x)}°${x > 0 ? 'N' : 'S'}`);
+const fmtLon = (x: number) => (x === 0 || Math.abs(x) === 180 ? `${Math.abs(x)}°` : `${Math.abs(x)}°${x > 0 ? 'E' : 'W'}`);
 const fmtLL = (p: LonLat) => `${fmtLat(p[1])}, ${fmtLon(p[0])}`;
 
 const GRID_LINES: Scene['lines'] = [
@@ -705,7 +705,7 @@ const GRID_LINES: Scene['lines'] = [
 ];
 const GRID_LABELS: Scene['labels'] = [
   ...Array.from({ length: 11 }, (_, i) => -150 + i * 30).map((lon) => ({ at: [lon, 0] as LonLat, text: fmtLon(lon), color: '#4A5563', size: 14 })),
-  ...[-60, -30, 30, 60].flatMap((lat) => Array.from({ length: 12 }, (_, i) => -165 + i * 30).map((lon) => ({ at: [lon, lat + 3] as LonLat, text: fmtLat(lat), color: '#4A5563', size: 14 }))),
+  ...[-60, -30, 30, 60].flatMap((lat) => Array.from({ length: 6 }, (_, i) => -165 + i * 60).map((lon) => ({ at: [lon, lat + 3] as LonLat, text: fmtLat(lat), color: '#4A5563', size: 14 }))),
 ];
 
 export function Coordinates({ cfg, data, exit, again }: GameProps) {
@@ -806,8 +806,8 @@ export function Coordinates({ cfg, data, exit, again }: GameProps) {
         ref={map}
         scene={scene}
         projection="flat"
-        center={q.kind === 'read' ? [q.at[0] + 12, q.at[1] - 6] : [0, 20]}
-        zoom={q.kind === 'read' ? 2.6 : 2.1}
+        center={q.kind === 'read' ? [q.at[0] + 12, q.at[1] - 6] : [0, 10]}
+        zoom={q.kind === 'read' ? 2.6 : 2.8}
         overlay={placing ? <Crosshair /> : undefined}
         label={placing ? 'Flat world map with latitude and longitude lines. Move the map so the crosshair sits on the place.' : 'Flat world map with latitude and longitude lines'}
       />
