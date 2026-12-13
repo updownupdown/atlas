@@ -21,6 +21,7 @@ const NOUN: Record<string, string> = {
 
 export function NameAll({ cfg, data, exit, again }: GameProps) {
   const pool = useMemo(() => poolFor(data, cfg), [data, cfg]);
+  const world = useMemo(() => (cfg.region ? poolFor(data, { ...cfg, region: undefined }) : pool), [data, cfg, pool]);
   const [found, setFound] = useState<Set<string>>(new Set());
   const [state, setState] = useState<'good' | 'bad' | undefined>();
   const [last, setLast] = useState<string>('');
@@ -44,7 +45,10 @@ export function NameAll({ cfg, data, exit, again }: GameProps) {
     const hits = exact.length ? exact : remaining.filter((p) => matches(raw, p));
     if (hits.length) {
       const nf = new Set(found);
-      hits.forEach((h) => nf.add(h.key));
+      hits.forEach((h) => {
+        nf.add(h.key);
+        record(h.key, true);
+      });
       setFound(nf);
       setState('good');
       setLast(hits.map((h) => h.name).join(', '));
@@ -52,7 +56,8 @@ export function NameAll({ cfg, data, exit, again }: GameProps) {
     } else {
       const already = pool.find((p) => found.has(p.key) && matches(raw, p));
       setState('bad');
-      setLast(already ? `${already.name} is already on the map` : '');
+      const elsewhere = !already && cfg.region ? world.find((p) => matches(raw, p, false)) : undefined;
+      setLast(already ? `${already.name} is already on the map` : elsewhere ? `${elsewhere.name} isn't in ${cfg.region}` : '');
     }
     setTimeout(() => setState(undefined), 600);
   };
