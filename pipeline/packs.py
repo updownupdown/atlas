@@ -319,9 +319,16 @@ def set_lakes(pk, area, n, min_km2=60):
     pk.add_set('lakes', 'Lakes', 'lakes', [pk.place('lk', k, g, 'Lake', 'lakes') for _, k, g in out], 'lake')
 
 
+RIVER_ALIAS = {'Amazonas': 'Amazon', 'Godävari': 'Godavari', 'Mahäna Nadï': 'Mahanadi', 'Truma': 'Struma', 'Huang': 'Yellow', 'Ertis': 'Irtysh', 'Dihang': 'Brahmaputra', 'Tongtian': 'Yangtze', 'Za': 'Mekong'}
+RIVER_SKIP = re.compile(r'Branch|Protoka|Bratul|Delta|Borcea|Mountain Nile|Albert Nile|Victoria Nile|Tuotuo|Damqogkanbab|Ideriyn')
+
+
 def set_rivers(pk, area, n, min_km=150):
     out = []
     for name, rank, g in rivers:
+        if RIVER_SKIP.search(name):
+            continue
+        name = RIVER_ALIAS.get(name, name)
         if not within(area, 0).intersects(g):
             continue
         c = clip_line(g, area)
@@ -331,8 +338,13 @@ def set_rivers(pk, area, n, min_km=150):
         if L < min_km:
             continue
         out.append((L - rank * 40, name, c))
-    out.sort(reverse=True)
-    pk.add_set('rivers', 'Rivers', 'rivers', [pk.place('rv', nm, g, 'River', 'rivers') for _, nm, g in out[:n]], 'river')
+    out.sort(key=lambda x: x[0], reverse=True)
+    seen, keep = set(), []
+    for o in out:
+        if o[1] not in seen:
+            seen.add(o[1])
+            keep.append(o)
+    pk.add_set('rivers', 'Rivers', 'rivers', [pk.place('rv', nm, g, 'River', 'rivers') for _, nm, g in keep[:n]], 'river')
 
 
 LANDFORM = {'Range/mtn': 'Mountains', 'Plateau': 'Plateau', 'Plain': 'Plain', 'Desert': 'Desert', 'Basin': 'Basin', 'Lowland': 'Lowland',
@@ -553,6 +565,10 @@ def by_continent(pk, label_kind, base, cands, n_each, icon):
     for rank, name, kind, g in sorted(cands, key=lambda x: x[0]):
         cid = country_at(anchor(g))
         cont = continent_of.get(cid, 'Antarctic' if anchor(g).y < -60 else None)
+        if cid == 'RUS' and anchor(g).x > 60:
+            cont = 'Asia'  # Siberia
+        if cid == 'FRA' and not (-6 < anchor(g).x < 10 and 41 < anchor(g).y < 52):
+            cont = None  # overseas France
         if cont:
             buckets[cont].append((name, kind, g))
     for cont in CONTS + ['Antarctic']:
@@ -585,7 +601,17 @@ by_continent(pk, 'Islands', 'islands', [(p['SCALERANK'] * 1e7 - area_km2(g), nic
 pk.write({'name': 'Islands', 'group': 'world', 'simplify': '8%'})
 
 pk = Pack('rivers', WORLD)
-by_continent(pk, 'Rivers', 'rivers', [(rank * 1e5 - length_km(g), n, 'River', g) for n, rank, g in rivers if rank <= 6], 16, 'river')
+wr = {}
+for n, rank, g in rivers:
+    if rank > 6 or RIVER_SKIP.search(n):
+        continue
+    n = RIVER_ALIAS.get(n, n)
+    L = length_km(g)
+    if L < 400:
+        continue
+    if n not in wr or L > wr[n][0]:
+        wr[n] = (L, g)
+by_continent(pk, 'Rivers', 'rivers', [(-L, n, 'River', g) for n, (L, g) in wr.items()], 16, 'river')
 pk.write({'name': 'Rivers', 'group': 'world', 'simplify': '10%'})
 
 pk = Pack('seas', WORLD)

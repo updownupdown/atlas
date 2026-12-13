@@ -162,7 +162,7 @@ export function TracePick({ cfg, data, exit, again }: GameProps) {
         )
       }
     >
-      <Prompt q={<>Which is the {q.name}?</>} hint={`Four ${(cfg.pack ? cfgLabel(cfg).replace(/ of .*/, '').replace(/^.*: /, '') : setDef(cfg.set).label).toLowerCase()}, none labelled`} />
+      <Prompt q={<>Which is the {q.name}?</>} hint={`Four ${(cfg.pack && !cfgLabel(cfg).includes(': ') ? cfgLabel(cfg).replace(/ of .*/, '') : setDef(cfg.set).label).toLowerCase()}, none labelled`} />
       <GameMap key={q.key} scene={scene} box={unionBox(opts)} projection="globe" label="Map with four numbered features" />
     </GameFrame>
   );

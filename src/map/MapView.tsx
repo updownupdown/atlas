@@ -488,6 +488,37 @@ export const MapView = forwardRef<MapHandle, Props>(function MapView(
     } else requestAnimationFrame(step);
   };
 
+  /** The zoom at which a box fills the map, measured with the real projection. */
+  const fitZoom = (c: LonLat, b: [number, number, number, number]): number | null => {
+    const s = st.current;
+    if (!s.w || !s.h) return null;
+    const keep = { center: s.center, zoom: s.zoom };
+    s.center = c;
+    s.zoom = 1;
+    const p = makeProj();
+    s.center = keep.center;
+    s.zoom = keep.zoom;
+    const [tx, ty] = p.translate();
+    let dx = 0;
+    let dy = 0;
+    const N = 12;
+    for (let i = 0; i <= N; i++) {
+      for (const [x, y] of [
+        [b[0] + ((b[2] - b[0]) * i) / N, b[1]],
+        [b[0] + ((b[2] - b[0]) * i) / N, b[3]],
+        [b[0], b[1] + ((b[3] - b[1]) * i) / N],
+        [b[2], b[1] + ((b[3] - b[1]) * i) / N],
+      ]) {
+        const q = p([x, y]);
+        if (!q) return null;
+        dx = Math.max(dx, Math.abs(q[0] - tx));
+        dy = Math.max(dy, Math.abs(q[1] - ty));
+      }
+    }
+    if (dx < 1e-6 && dy < 1e-6) return null;
+    return Math.min((s.w * 0.46) / Math.max(dx, 1e-6), (s.h * 0.46) / Math.max(dy, 1e-6));
+  };
+
   const fitBox = (b: [number, number, number, number], ms = 750) => {
     const lat = (b[1] + b[3]) / 2;
     let lon = (b[0] + b[2]) / 2;
@@ -499,7 +530,8 @@ export const MapView = forwardRef<MapHandle, Props>(function MapView(
     }
     const ext = Math.max(wdeg * Math.cos((lat * Math.PI) / 180), b[3] - b[1], 3) / 2;
     const k = props.current.projection === 'flat' ? 120 : 46;
-    flyTo([((lon + 540) % 360) - 180, lat], clampZoom(Math.min(k / ext, 30)), ms);
+    const c: LonLat = [((lon + 540) % 360) - 180, lat];
+    flyTo(c, clampZoom(Math.min(fitZoom(c, [lon - wdeg / 2, b[1], lon + wdeg / 2, b[3]]) ?? k / ext, 30)), ms);
   };
 
   const maybeHi = () => {
