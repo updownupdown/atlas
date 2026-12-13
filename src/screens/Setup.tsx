@@ -36,7 +36,7 @@ export function Setup({ id }: { id: string }) {
   };
 
   return (
-    <div className="page">
+    <div className="page setup">
       <div className="page-head" style={{ alignItems: 'center' }}>
         <button className="iconbtn" aria-label="Back" onClick={() => back('play')}>
           <Icon name="back" />
@@ -102,7 +102,7 @@ export function Setup({ id }: { id: string }) {
         </div>
       )}
 
-      <div className="section" style={{ marginTop: 24 }}>
+      <div className="startbar">
         <button className="btn block amber" disabled={set != null && pool.length === 0} onClick={start}>
           <Icon name="play" /> Start
         </button>
