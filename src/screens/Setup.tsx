@@ -99,16 +99,20 @@ export function Setup({ id }: { id: string }) {
       {showRegions && (
         <div className="section">
           <h2>Where</h2>
-          <div className="regiongrid" role="radiogroup" aria-label="Where">
+          <div className="optlist" role="radiogroup" aria-label="Where">
             {['', ...REGIONS].map((r) => {
               const on = region === r;
+              const n = set ? poolFor(data, { set, region: r || undefined, territories: settings.territories }).length : 0;
               return (
-                <button key={r || 'world'} className={'regiontile' + (on ? ' on' : '') + (r ? '' : ' wide')} role="radio" aria-checked={on} onClick={() => setRegion(r)}>
-                  <RegionThumb data={data} region={r} on={on} />
-                  <span className="lbl">
-                    {r || 'Whole world'}
-                    <span className="radio" aria-hidden="true" />
+                <button key={r || 'world'} className={'opt' + (on ? ' on' : '')} role="radio" aria-checked={on} onClick={() => setRegion(r)}>
+                  <span className="ic thumb">
+                    <RegionThumb data={data} region={r} on={on} />
                   </span>
+                  <span className="grow">
+                    <b>{r || 'Whole world'}</b>
+                    {set ? <span className="d num">{n} {setDef(set).label.toLowerCase()}</span> : null}
+                  </span>
+                  <span className="radio" aria-hidden="true" />
                 </button>
               );
             })}

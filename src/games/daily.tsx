@@ -82,7 +82,7 @@ function CountryPicker({ data, tried, onPick, onClose }: { data: AtlasData; trie
   const scene = useMemo(() => merge({ borders: true, countryFill: (id) => (tried.has(id) ? '#D6D0C2' : undefined) }, aimCountry(aim)), [aim, tried]);
   const label = !c ? 'Aim at a country' : tried.has(c.id) ? `Already tried ${c.name}` : ok.has(c.id) ? `Guess ${c.name}` : `${c.name} isn't one of the countries`;
   return (
-    <Modal title="Pick a country" sub="Move the globe so the crosshair sits on your guess" onClose={onClose} className="pickmodal">
+    <Modal title="Pick a country" onClose={onClose} className="pickmodal">
       <div className="pickmap">
         <GameMap
           ref={map}
@@ -155,7 +155,7 @@ export function Bearing({ cfg, data, exit, again }: GameProps) {
         ) : null
       }
     >
-      <Prompt small q="Which country is this?" hint="Each guess shows how far and which way to go" />
+      <Prompt small q="Which country is this?" />
       <div className="outlinestage">
         <div className="outlinebox">{outline ? <Outline g={outline} colour={done ? (won ? GOOD : HI) : undefined} size={200} /> : <div className="spin" />}</div>
       </div>
@@ -255,7 +255,7 @@ export function Warmer({ cfg, data, exit, again }: GameProps) {
         ) : null
       }
     >
-      <Prompt small q="Find the mystery country" hint={`Guesses glow warmer the closer they are · ${st.guesses.length} so far`} />
+      <Prompt small q="Find the mystery country" hint={st.guesses.length ? `${st.guesses.length} ${st.guesses.length === 1 ? 'guess' : 'guesses'} so far` : undefined} />
       <GameMap
         ref={map}
         scene={scene}
@@ -333,7 +333,7 @@ export function Clues({ cfg, data, exit, again }: GameProps) {
         ) : null
       }
     >
-      <Prompt small q="Guess the mystery country" hint="Arrows show whether the answer has more or fewer people, and more or less land" />
+      <Prompt small q="Guess the mystery country" />
       <div className="cluegrid" role="table">
         <div className="ch" role="row">
           <span role="columnheader">Guess</span>

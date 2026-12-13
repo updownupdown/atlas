@@ -77,13 +77,10 @@ export function GameFrame({
         {score != null && <div className="stat score">{score}</div>}
         {progress == null && meta != null && <div className="stat meta">{meta}</div>}
         {progress != null && (
-          // The count sits inside the bar. The filled part shows a white copy of it,
-          // clipped to the fill, so it stays readable however far along it is.
+          // A pale fill behind the count, so the numbers stay dark and clear all the way
           <div className="gprog" role="progressbar" aria-valuenow={Math.round(progress * 100)} aria-valuemin={0} aria-valuemax={100}>
+            <span className="fill" style={{ width: `${Math.min(100, Math.max(0, progress) * 100)}%` }} />
             <span className="lbl">{meta}</span>
-            <span className="fill" style={{ width: `${Math.min(100, Math.max(0, progress) * 100)}%` }}>
-              <span className="lbl" style={{ width: progress > 0 ? `${100 / Math.min(1, progress)}%` : 0 }}>{meta}</span>
-            </span>
           </div>
         )}
       </div>

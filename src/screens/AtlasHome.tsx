@@ -132,7 +132,7 @@ function PracticeStrip({ layer }: { layer: SetKey }) {
       <div className="pr-row">
         {games.map((g) => (
           <button key={g.id} className="pr-chip" onClick={() => go(`setup/${g.id}?set=${layer}`)}>
-            <Icon name={g.icon} size={18} color={g.ink} />
+            <Icon name={g.icon} size={18} />
             <span>{g.name}</span>
           </button>
         ))}
@@ -179,9 +179,6 @@ function LayerSheet({ data, territories, current, onPick, onClose, v }: { data: 
           </div>
         </div>
       ))}
-      <button className="btn block" style={{ marginTop: 8 }} onClick={() => go(`setup/${current === 'flags' ? 'flag-call' : current === 'capitals' ? 'capital-call' : 'find-it'}?set=${current}`)}>
-        <Icon name="play" size={20} /> Practise {setDef(current).label.toLowerCase()}
-      </button>
     </Modal>
   );
 }

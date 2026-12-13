@@ -85,7 +85,7 @@ export function AnchorPin({ cfg, data, exit, again }: GameProps) {
         )
       }
     >
-      <Prompt q={cityLabel(q, data)} hint={`Rings every 1,000 km from ${anchor.name}. North is up`} />
+      <Prompt q={cityLabel(q, data)} hint={`Rings every 1,000 km from ${anchor.name}`} />
       <GameMap scene={scene} projection="azimuthal" center={anchor.at} azKm={radius} interactive={false} onTap={(p) => !r.result && setPin(p)} label={`Map centred on ${anchor.name}`} />
     </GameFrame>
   );
@@ -436,7 +436,7 @@ export function BorderRun({ cfg, data, exit, again }: GameProps) {
         )
       }
     >
-      <Prompt q={<>{cur.a.name} to {cur.b.name}</>} hint={`Cross land borders only · ${steps} so far`} />
+      <Prompt q={<>{cur.a.name} to {cur.b.name}</>} hint={steps ? `${steps} ${steps === 1 ? 'step' : 'steps'} so far` : undefined} />
       <GameMap
         ref={map}
         key={cur.a.id + cur.b.id}
@@ -741,7 +741,7 @@ export function LineUp({ cfg, data, exit, again }: GameProps) {
         )
       }
     >
-      <Prompt q={SORT_Q[cur.by]} hint={r.result ? undefined : 'Drag the places into order'} />
+      <Prompt q={SORT_Q[cur.by]} />
       {r.result && (
         <div className="minimap tall">
           <GameMap

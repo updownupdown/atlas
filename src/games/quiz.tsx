@@ -223,7 +223,6 @@ export function FindIt({ cfg, data, exit, again }: GameProps) {
       else setTries(1);
     }
   };
-  const noun = nounFor(cfg);
   return (
     <GameFrame
       title="Find It"
@@ -254,7 +253,7 @@ export function FindIt({ cfg, data, exit, again }: GameProps) {
         )
       }
     >
-      <Prompt q={<>Find {q.name}</>} hint={`Put the crosshair on the ${noun}`} />
+      <Prompt q={<>Find {q.name}</>} />
       <GameMap ref={map} scene={scene} onTap={onTap} onView={onView} box={box} overlay={r.result ? undefined : <Crosshair />} label={`Map. Move it so the crosshair sits on ${q.name}`} />
     </GameFrame>
   );
@@ -295,6 +294,8 @@ function AnswerStep({
 export function FlagCall({ cfg, data, exit, again }: GameProps) {
   const [qs] = useState(() => roundItems(data, { ...cfg, set: 'flags' }, seeded(cfg.seed)));
   const pool = useMemo(() => poolFor(data, { ...cfg, set: 'flags' }), [data, cfg]);
+  // Look-alike flags may be from anywhere, so wrong answers can come from outside the chosen region
+  const allFlags = useMemo(() => items(data, 'flags', true), [data]);
   const r = useRound(qs);
   if (r.done) return <Summary title="Flag Call" results={r.results} exit={exit} again={again} />;
   const q = r.q!;
@@ -315,13 +316,12 @@ export function FlagCall({ cfg, data, exit, again }: GameProps) {
             <button className="btn block" onClick={r.next}>Next <Icon name="next" /></button>
           </>
         ) : (
-          <AnswerStep key={q.key} q={q} pool={pool} data={data} label={(it) => it.name} onDone={done} />
+          <AnswerStep key={q.key} q={q} pool={pool} extra={allFlags} data={data} label={(it) => it.name} onDone={done} />
         )
       }
     >
       <Prompt small q="Whose flag is this?" />
       <div className={'flagstage' + (r.result ? ' answered' : '')}>
-        <div className="sp" />
         <div className="flagbox">
           <Flag iso2={q.country!.iso2} width={280} alt="A flag to name" />
         </div>

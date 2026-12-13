@@ -25,6 +25,8 @@ describe('close choices', () => {
     console.log('Romania flag:', flags.slice(0, 6).join(', '));
     expect(flags.slice(0, 4)).toContain('Chad');
     console.log('Ireland flag:', show('flags', 'Ireland').slice(0, 6).join(', '));
+    for (const n of ['Chad', 'Indonesia', 'Norway', 'Australia', 'Honduras', 'Senegal', 'Colombia', 'Slovenia', 'Haiti', 'Qatar', 'Egypt', 'Japan', 'Mexico'])
+      console.log(n + ' flag:', show('flags', n).slice(0, 5).join(', '));
     console.log('Niger:', show('countries', 'Niger').slice(0, 6).join(', '));
     console.log('Alps:', show('ranges', 'Alps').slice(0, 6).join(', '));
     console.log('Superior:', show('lakes', 'Superior').slice(0, 6).join(', '));

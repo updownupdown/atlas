@@ -126,7 +126,7 @@ export function ZoomOut({ cfg, data, exit, again }: GameProps) {
             ? undefined
             : tried.length
               ? `Not ${tried.join(', ')} · view ${view + 1} of 5, ${Math.round(across)} km across`
-              : `View 1 of 5, ${Math.round(across)} km across. Each wrong guess widens the view`
+              : `View 1 of 5, ${Math.round(across)} km across`
         }
       />
       <GameMap

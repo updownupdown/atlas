@@ -20,6 +20,60 @@ const SIM = flagSim as unknown as Record<string, string[]> & { _same: Record<str
 const sameFlag = (a: Item, b: Item) =>
   !!a.country && !!b.country && (SIM._same[a.country.iso2.toLowerCase()] ?? []).includes(b.country.iso2.toLowerCase());
 
+/**
+ * Flags that people often mix up, by ISO code. Being in the same group counts
+ * for more than looking alike pixel by pixel, since these are the classic
+ * confusions (Chad and Romania, Indonesia and Monaco, the Nordic crosses).
+ */
+const CONFUSED: string[][] = [
+  ['td', 'ro', 'ad', 'md'],
+  ['id', 'mc', 'pl', 'sg'],
+  ['ie', 'ci', 'it', 'in', 'ne'],
+  ['nl', 'lu', 'py', 'hr', 'fr'],
+  ['ru', 'si', 'sk', 'rs', 'cz'],
+  ['au', 'nz', 'fj', 'tv', 'ck'],
+  ['sn', 'ml', 'gn', 'cm', 'bj'],
+  ['co', 'ec', 've', 'bo'],
+  ['no', 'is', 'dk', 'fi', 'se', 'fo'],
+  ['hn', 'sv', 'ni', 'gt', 'ar'],
+  ['eg', 'sy', 'iq', 'ye', 'sd'],
+  ['jo', 'ps', 'sd', 'kw', 'ae', 'eh'],
+  ['at', 'lv', 'lb', 'pe'],
+  ['be', 'de'],
+  ['be', 'td', 'ro'],
+  ['hu', 'it', 'bg', 'ir', 'tj', 'mx'],
+  ['ht', 'li'],
+  ['qa', 'bh'],
+  ['gh', 'bo', 'lt', 'et', 'cm'],
+  ['my', 'us', 'lr', 'pr', 'cu'],
+  ['cu', 'pr', 'cl'],
+  ['jp', 'bd', 'pw', 'kr'],
+  ['tr', 'tn', 'az', 'pk', 'dz'],
+  ['ba', 'xk', 'cy'],
+  ['ss', 'ke', 'sd'],
+  ['cn', 'vn', 'ma'],
+  ['ua', 'kz', 'se'],
+  ['ee', 'bw', 'fi'],
+  ['ng', 'nf', 'ie'],
+  ['ga', 'ua', 'co'],
+  ['sl', 'ga', 'ru'],
+  ['do', 'pa', 'cu'],
+  ['ge', 'gb', 'ch', 'dk'],
+  ['ch', 'to', 'dk'],
+  ['nz', 'ai', 'vg', 'ky', 'ms', 'fk'],
+  ['mr', 'pk', 'dz'],
+  ['cd', 'cg', 'tz'],
+  ['zw', 'zm', 'mw'],
+  ['bf', 'gh', 'cm', 'sn'],
+  ['th', 'cr', 'kp'],
+  ['sv', 'ni'],
+  ['gq', 'st', 'cv'],
+  ['me', 'al', 'mk'],
+];
+const GROUPS = new Map<string, Set<string>>();
+for (const g of CONFUSED) for (const a of g) for (const b of g) if (a !== b) (GROUPS.get(a) ?? GROUPS.set(a, new Set()).get(a)!).add(b);
+export const confusedWith = (a: string, b: string) => GROUPS.get(a)?.has(b) ?? false;
+
 const fold = (s: string) =>
   s
     .normalize('NFD')
@@ -51,7 +105,7 @@ function countriesOf(it: Item): string[] {
 export function closeness(answer: Item, c: Item, data: AtlasData) {
   const ids = byId(data);
   // For a flag, the look of the flag matters far more than where the country is
-  const geo = answer.set === 'flags' ? 0.35 : 1;
+  const geo = answer.set === 'flags' ? 0.2 : 1;
   let s = 0;
   // Nearby things are the easiest to mix up
   s += geo * 1.6 * Math.exp(-km(answer.at, c.at) / 1800);
@@ -72,6 +126,7 @@ export function closeness(answer: Item, c: Item, data: AtlasData) {
   if (answer.set === 'flags' && answer.country && c.country) {
     const r = SIM[answer.country.iso2.toLowerCase()]?.indexOf(c.country.iso2.toLowerCase()) ?? -1;
     if (r >= 0) s += 3 * (1 - r / 12);
+    if (confusedWith(answer.country.iso2.toLowerCase(), c.country.iso2.toLowerCase())) s += 4;
   }
   return s;
 }
@@ -93,7 +148,8 @@ export function closeChoices(answer: Item, pool: Item[], n: number, data: AtlasD
   }
   cands.sort((a, b) => b.s - a.s);
   // Draw from the closest few, weighted to the closest, so games vary
-  const top = cands.slice(0, Math.max(n + 3, Math.ceil((n - 1) * 2)));
+  // Flags draw from a tighter few, so the classic look-alikes nearly always come up
+  const top = cands.slice(0, answer.set === 'flags' ? n : Math.max(n + 3, Math.ceil((n - 1) * 2)));
   const picked: Item[] = [];
   while (picked.length < n - 1 && top.length) {
     const total = top.reduce((t, x) => t + x.s * x.s, 0);

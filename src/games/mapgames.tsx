@@ -6,7 +6,7 @@ import { GameFrame, Prompt, Feedback, Choices } from '../ui/kit';
 import { Icon } from '../ui/Icon';
 import { useShapes } from '../data/useAtlas';
 import { loadHiCountries, theName, type Geo, type LonLat } from '../data/atlas';
-import { setDef, type Item } from '../data/sets';
+import { type Item } from '../data/sets';
 import { record, gradeDistance, levelKm } from '../store/progress';
 import { useSettings } from '../store/settings';
 import { seeded, shuffle, type Rand } from '../lib/rand';
@@ -15,7 +15,7 @@ import { km, nearest, fmtKm } from '../map/geo';
 import { merge, highlight, GOOD, BAD, HI, alpha } from '../map/scenes';
 import type { MapHandle } from '../map/MapView';
 import { GameMap, itemBox, pointGeo, unionBox, REGION_BOX, Crosshair, useAim, aimCountry } from './mapkit';
-import { poolFor, roundItems, useRound, Summary, type GameProps, type Result, cfgBox, cfgLabel } from './common';
+import { poolFor, roundItems, useRound, Summary, type GameProps, type Result, cfgBox } from './common';
 import { W } from '../wiki/Wiki';
 import { hintFor } from '../wiki/wiki';
 
@@ -195,7 +195,7 @@ export function TracePick({ cfg, data, exit, again }: GameProps) {
         )
       }
     >
-      <Prompt q={<>Which is the {q.name}?</>} hint={`Four ${(cfg.pack && !cfgLabel(cfg).includes(': ') ? cfgLabel(cfg).replace(/ of .*/, '') : setDef(cfg.set).label).toLowerCase()}, none labelled`} />
+      <Prompt q={<>Which is the {q.name}?</>} />
       <GameMap key={q.key} scene={scene} box={unionBox(opts)} projection="globe" label="Map with four numbered features" />
     </GameFrame>
   );
@@ -234,7 +234,7 @@ export function BareEarth({ cfg, data, exit, again }: GameProps) {
         )
       }
     >
-      <Prompt small q={`Which ${it.kind.toLowerCase()} is this?`} hint="No borders, no labels" />
+      <Prompt small q={`Which ${it.kind.toLowerCase()} is this?`} />
       <GameMap key={it.key} scene={scene} box={itemBox(it, it.size > 800 ? 900 : 1500)} label="Map with no labels and one highlighted feature" />
     </GameFrame>
   );
@@ -339,7 +339,7 @@ export function ShapeUp({ cfg, data, exit, again }: GameProps) {
         )
       }
     >
-      <Prompt small q="Match each outline to its name" hint="Tap a name, then its shape. Not to the same scale" />
+      <Prompt small q="Match each outline to its name" hint="Not to the same scale" />
       {loading ? (
         <div className="center" style={{ flex: 1 }}><div className="spin" /></div>
       ) : (

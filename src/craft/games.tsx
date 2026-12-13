@@ -448,7 +448,7 @@ export function PaceIt({ cfg, exit, again }: GameProps) {
         </>
       }
     >
-      <Prompt small q={isTime ? 'Walking at 5 km/h, how many minutes from A to B?' : 'How far is it from A to B in a straight line?'} hint="Use the scale bar" />
+      <Prompt small q={isTime ? 'Walking at 5 km/h, how many minutes from A to B?' : 'How far is it from A to B in a straight line?'} />
       <TopoView
         key={r.i}
         t={q.t}
@@ -523,7 +523,7 @@ export function TakeBearing({ cfg, exit, again }: GameProps) {
         </>
       }
     >
-      <Prompt small q="What is the bearing from A to B?" hint={q.rotate ? 'This map is turned. Follow the north arrow.' : 'Degrees clockwise from north'} />
+      <Prompt small q="What is the bearing from A to B?" hint={q.rotate ? 'This map is turned. Follow the north arrow.' : undefined} />
       <TopoView
         key={r.i}
         t={q.t}
