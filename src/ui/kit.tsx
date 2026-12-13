@@ -1,3 +1,4 @@
+import { createPortal } from 'react-dom';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Icon, type IconName } from './Icon';
 import { flagUrl } from '../data/atlas';
@@ -269,7 +270,9 @@ export function Modal({ title, sub, onClose, children, className = '', label }: 
     window.addEventListener('keydown', k);
     return () => window.removeEventListener('keydown', k);
   }, [onClose]);
-  return (
+  // Drawn at the top of the page, so a modal opened from a frosted footer or
+  // a moving panel isn't trapped inside it
+  return createPortal(
     <div className="modalwrap" onClick={onClose}>
       <div className={'modal ' + className} role="dialog" aria-modal="true" aria-label={label ?? (typeof title === 'string' ? title : undefined)} onClick={(e) => e.stopPropagation()}>
         <div className="modalhead">
@@ -283,7 +286,8 @@ export function Modal({ title, sub, onClose, children, className = '', label }: 
         </div>
         <div className="modalbody">{children}</div>
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }
 

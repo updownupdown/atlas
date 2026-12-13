@@ -9,6 +9,7 @@ import { Icon } from '../ui/Icon';
 import { SET_ICON } from '../ui/setIcons';
 import { Flag, MasteryBar, Modal } from '../ui/kit';
 import { go } from '../lib/router';
+import { gameDef, type GameDef } from '../games/registry';
 import { openSettings } from './Settings';
 import { distToShape, fmtKm, fmtNum } from '../map/geo';
 import { byId, itemRegion } from '../games/common';
@@ -108,7 +109,34 @@ export function AtlasHome() {
       </div>
 
       {picking && <LayerSheet data={data} territories={settings.territories} current={layer} onPick={(k) => { pick(k); setPicking(false); }} onClose={() => setPicking(false)} v={v} />}
-      {sel && <FeatureCard key={sel.key} it={sel} data={data} onClose={() => setSel(null)} />}
+      {sel ? <FeatureCard key={sel.key} it={sel} data={data} onClose={() => setSel(null)} /> : <PracticeStrip layer={layer} />}
+    </div>
+  );
+}
+
+/** The best games to practise one layer, most fitting first. */
+const PRACTICE_ORDER = ['flag-call', 'capital-call', 'find-it', 'bare-earth', 'pin-drop', 'zoom-out', 'trace-pick', 'shape-up', 'name-all'];
+export function practiceFor(set: SetKey): GameDef[] {
+  if (set === 'flags') return [gameDef('flag-call')!];
+  return PRACTICE_ORDER.map((id) => gameDef(id)!)
+    .filter((g) => g && g.sets.includes(set))
+    .slice(0, 3);
+}
+
+function PracticeStrip({ layer }: { layer: SetKey }) {
+  const games = practiceFor(layer);
+  if (!games.length) return null;
+  return (
+    <div className="practice" role="region" aria-label={`Practise ${setDef(layer).label.toLowerCase()}`}>
+      <div className="pr-head">Practise {setDef(layer).label.toLowerCase()}</div>
+      <div className="pr-row">
+        {games.map((g) => (
+          <button key={g.id} className="pr-chip" onClick={() => go(`setup/${g.id}?set=${layer}`)}>
+            <Icon name={g.icon} size={18} color={g.ink} />
+            <span>{g.name}</span>
+          </button>
+        ))}
+      </div>
     </div>
   );
 }
