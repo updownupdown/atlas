@@ -184,7 +184,7 @@ export function FurtherNorth({ cfg, data, exit, again }: GameProps) {
 function countriesAt(p: LonLat, shapes: Shapes) {
   for (const [id, g] of shapes.countries) {
     const b = boxOf(g);
-    if (p[0] < b[0] || p[0] > b[2] || p[1] < b[1] || p[1] > b[3]) continue;
+    if (!g.geometry || p[0] < b[0] || p[0] > b[2] || p[1] < b[1] || p[1] > b[3]) continue;
     if (geoContains(g, p)) return id;
   }
   return undefined;
@@ -200,7 +200,8 @@ function boxOf(g: { geometry: unknown }) {
         x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y);
       } else (c as unknown[]).forEach(walk);
     };
-    walk((g.geometry as { coordinates: unknown }).coordinates);
+    const geom = g.geometry as { coordinates?: unknown } | null;
+    if (geom?.coordinates) walk(geom.coordinates);
     b = [x0, y0, x1, y1];
     boxes.set(g, b);
   }
@@ -209,7 +210,7 @@ function boxOf(g: { geometry: unknown }) {
 
 interface LineQ { a: City; b: City; path: LonLat[]; crossed: string[]; answer: string; opts: string[] }
 
-function makeLineQs(data: AtlasData, shapes: Shapes, n: number, rand: Rand): LineQ[] {
+export function makeLineQs(data: AtlasData, shapes: Shapes, n: number, rand: Rand): LineQ[] {
   const bigs = data.cities.filter((c) => c.big);
   const ids = byId(data);
   const out: LineQ[] = [];

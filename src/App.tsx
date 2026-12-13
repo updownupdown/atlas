@@ -10,6 +10,7 @@ import { Craft } from './screens/Craft';
 import { Settings } from './screens/Settings';
 import { Setup } from './screens/Setup';
 import { useUpdateReady, applyUpdate } from './pwa';
+import { CrashGuard } from './ui/Crash';
 
 const GameHost = lazy(() => import('./screens/GameHost'));
 
@@ -40,7 +41,7 @@ export function App() {
 
   return (
     <div className="app">
-      {body}
+      <CrashGuard key={top} onBack={() => go('play', true)}>{body}</CrashGuard>
       {(isTab || top === 'setup') && (
         <nav className="tabbar" aria-label="Sections">
           {TABS.map((t) => (
@@ -54,9 +55,11 @@ export function App() {
         </nav>
       )}
       {top === 'game' && data && (
-        <Suspense fallback={<div className="game"><Loading /></div>}>
-          <GameHost id={path[1]} />
-        </Suspense>
+        <CrashGuard key={path.join('/')} onBack={() => go('play', true)}>
+          <Suspense fallback={<div className="game"><Loading /></div>}>
+            <GameHost id={path[1]} />
+          </Suspense>
+        </CrashGuard>
       )}
       {updateReady && top !== 'game' && (
         <div className="toast" role="status">

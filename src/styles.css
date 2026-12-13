@@ -215,7 +215,7 @@ button { cursor: pointer; }
 .shapecard { aspect-ratio: 1; background: var(--surface); border: 1px solid var(--line); border-radius: 18px; box-shadow: var(--shadow-1); padding: 6px; position: relative; display: flex; transition: transform 0.08s, background 0.15s; }
 .shapecard:active { transform: scale(0.98); }
 .shapecard.sel { border-color: var(--sea); box-shadow: 0 0 0 2px var(--sea) inset, var(--shadow-1); background: #f4f9fc; }
-.shapecard.good { background: var(--good-soft); border-color: var(--good); }
+.shapecard.good { background: var(--good-soft); border-color: var(--good); padding-bottom: 32px; }
 .shapecard.bad { background: var(--bad-soft); border-color: var(--bad); animation: shake 0.3s; }
 .shapecard .cap { position: absolute; left: 8px; right: 8px; bottom: 8px; font-size: 16px; font-weight: 600; color: #18525a; text-align: center; }
 .choice.big { min-height: 66px; }
@@ -250,3 +250,9 @@ button { cursor: pointer; }
 .choices.low { margin-top: auto; }
 .page.setup { display: flex; flex-direction: column; padding-bottom: var(--tabbar-h); }
 .startbar { position: sticky; bottom: 0; margin-top: auto; padding: 18px 20px 8px; background: linear-gradient(to bottom, rgba(246, 244, 239, 0), var(--bg) 18px); z-index: 2; }
+
+/* Crash screen */
+.crash { position: absolute; inset: 0; z-index: 40; background: var(--bg); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; padding: 32px; text-align: center; }
+.crash .ic { width: 44px; height: 44px; color: var(--ink-3); opacity: 0.6; }
+.crash h2 { margin: 6px 0 0; font-size: 22px; }
+.crash p { margin: 0 0 12px; color: var(--ink-3); font-size: 16px; }

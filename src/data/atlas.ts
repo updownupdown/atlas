@@ -77,7 +77,8 @@ function topoFeatures(topo: Topology, layer: string): Geo[] {
   const obj = topo.objects[layer] as GeometryCollection | undefined;
   if (!obj) return [];
   const fc = feature(topo, obj) as unknown as FeatureCollection<Geometry, { id: string }>;
-  return fc.features as Geo[];
+  // A place too small for a file's detail level comes with no shape. Leave it out.
+  return (fc.features as Geo[]).filter((f) => f.geometry);
 }
 
 let dataP: Promise<AtlasData> | null = null;
