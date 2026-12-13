@@ -316,3 +316,57 @@ html.kb .gamebar { padding-top: calc(var(--safe-t) + 6px); padding-bottom: 8px; 
 .draglist.active .dragrow:not(.lifted) { cursor: grabbing; }
 .lu-end { font-size: 15px; padding: 2px 4px 8px; }
 .lu-end:last-child { padding: 8px 4px 0; }
+
+/* ---------- Map Craft ---------- */
+.pagelede { margin: 0 20px 14px; font-size: 16px; }
+.choices.two { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.choices.two .choice { justify-content: center; text-align: center; padding: 8px 10px; }
+.topo { flex: 1; min-height: 0; display: flex; align-items: center; justify-content: center; padding: 0 16px 4px; }
+.topoframe { position: relative; border-radius: 18px; overflow: hidden; box-shadow: 0 1px 2px rgba(24, 34, 46, 0.08), 0 6px 18px rgba(24, 34, 46, 0.1); background: #F4EFE4; touch-action: none; }
+.topoframe.round { border-radius: 50%; }
+.topoframe canvas { display: block; }
+.topo3d { position: absolute; right: 10px; top: 10px; width: auto !important; padding: 0 12px; gap: 6px; height: 40px; border-radius: 999px; background: rgba(255, 255, 255, 0.86); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); border: 0; box-shadow: 0 2px 8px rgba(24, 34, 46, 0.16); font-size: 16px; font-weight: 600; color: var(--ink); z-index: 3; }
+.topoframe.round .topo3d { right: 50%; transform: translateX(50%); top: auto; bottom: 14px; }
+.terrain3d { width: 100%; height: 100%; touch-action: none; background: linear-gradient(#EAF1F5, #F7F4EE); }
+.terrain3d canvas { display: block; }
+.arrowbtn { position: absolute; width: 44px; height: 44px; margin: -22px 0 0 -22px; border-radius: 50%; border: 0; background: rgba(255, 255, 255, 0.92); color: var(--sea-deep); box-shadow: 0 2px 8px rgba(24, 34, 46, 0.22); display: inline-flex; align-items: center; justify-content: center; transition: transform 0.08s, opacity 0.2s; z-index: 2; }
+.arrowbtn:active { transform: scale(0.92); }
+.arrowbtn.good { background: var(--good); color: #fff; }
+.arrowbtn.bad { background: var(--bad); color: #fff; }
+.arrowbtn.gone { opacity: 0; pointer-events: none; }
+.profiles { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.profilebtn { min-height: 68px; padding: 8px 10px; align-items: stretch; }
+.profilebtn .k { align-self: center; }
+.profilechart { position: relative; width: 100%; height: 100%; }
+.profile-lab { position: absolute; top: 0; font-size: 14px; font-weight: 600; color: var(--ink-2); line-height: 1; }
+.profile-lab.a { left: 4px; }
+.profile-lab.b { right: 4px; }
+.profilecard { height: 84px; padding: 8px 12px; border-radius: 14px; background: var(--surface); border: 1px solid var(--line); box-shadow: var(--shadow-1); }
+.estimate { display: flex; flex-direction: column; gap: 6px; align-items: stretch; }
+.estimate-val { text-align: center; font-size: 28px; font-weight: 600; letter-spacing: -0.01em; }
+.range { -webkit-appearance: none; appearance: none; width: 100%; height: 44px; background: transparent; margin: 0; }
+.range::-webkit-slider-runnable-track { height: 8px; border-radius: 99px; background: linear-gradient(to right, var(--sea) 0, var(--sea) var(--p, 50%), rgba(24, 34, 46, 0.1) var(--p, 50%)); }
+.range::-moz-range-track { height: 8px; border-radius: 99px; background: rgba(24, 34, 46, 0.1); }
+.range::-moz-range-progress { height: 8px; border-radius: 99px; background: var(--sea); }
+.range::-webkit-slider-thumb { -webkit-appearance: none; width: 30px; height: 30px; margin-top: -11px; border-radius: 50%; background: #fff; border: 0; box-shadow: 0 1px 2px rgba(24, 34, 46, 0.2), 0 3px 10px rgba(24, 34, 46, 0.2); }
+.range::-moz-range-thumb { width: 30px; height: 30px; border-radius: 50%; background: #fff; border: 0; box-shadow: 0 3px 10px rgba(24, 34, 46, 0.25); }
+.range:disabled { opacity: 0.6; }
+.dialrow { display: flex; align-items: center; justify-content: center; gap: 14px; }
+.dialwrap { position: relative; width: 168px; height: 168px; }
+.dial { width: 100%; height: 100%; touch-action: none; cursor: pointer; outline: none; }
+.dial:focus-visible .dial-face { stroke: var(--sea); stroke-width: 3; }
+.dial-face { fill: var(--surface); stroke: var(--line); stroke-width: 1.5; filter: drop-shadow(0 2px 6px rgba(24, 34, 46, 0.12)); }
+.dial-tick { stroke: #A9B4BE; stroke-width: 1.2; }
+.dial-tick.long { stroke: var(--ink-2); stroke-width: 2; }
+.dial-lab { font-size: 16px; font-weight: 600; fill: var(--ink-2); }
+.dial-lab.n { fill: #B4463A; }
+.dial-answer { stroke: var(--good); stroke-width: 4; stroke-linecap: round; opacity: 0.9; }
+.dial-needle { stroke: var(--amber); stroke-width: 3.5; stroke-linecap: round; }
+.dial-knob { fill: var(--amber); stroke: #fff; stroke-width: 3; }
+.dial-hub { fill: var(--ink); }
+.dial-val { position: absolute; left: 0; right: 0; top: 60%; text-align: center; font-size: 18px; font-weight: 600; pointer-events: none; }
+.sizebox { flex: 1; min-height: 0; display: flex; align-items: center; justify-content: center; padding: 0 16px 4px; }
+.sizecard { border-radius: 18px; box-shadow: 0 1px 2px rgba(24, 34, 46, 0.08), 0 6px 18px rgba(24, 34, 46, 0.1); }
+.sizelab { font-size: 16px; font-weight: 600; fill: var(--ink); paint-order: stroke; stroke: #FBFAF7; stroke-width: 4px; }
+.swatch { width: 14px; height: 14px; border-radius: 4px; flex: none; }
+html.kb .topo, html.kb .sizebox { display: none; }

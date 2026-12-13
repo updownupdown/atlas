@@ -9,6 +9,7 @@ import { NameAll, FindIt, FlagCall, CapitalCall } from '../games/quiz';
 import { PinDrop, TracePick, BareEarth, ShapeUp } from '../games/mapgames';
 import { AnchorPin, FurtherNorth, StraightLine, BorderRun, NeighbourRing, Joins, LineUp } from '../games/relations';
 import { Bearing, Warmer, Clues, FiveTaps } from '../games/daily';
+import { CrossSection, LayOfTheLand, Runoff, InView, PaceIt, TakeBearing, TrueSize, Coordinates } from '../craft/games';
 import { GameFrame } from '../ui/kit';
 
 const COMPONENTS: Record<string, ComponentType<GameProps>> = {
@@ -31,6 +32,14 @@ const COMPONENTS: Record<string, ComponentType<GameProps>> = {
   warmer: Warmer,
   clues: Clues,
   'five-taps': FiveTaps,
+  'cross-section': CrossSection,
+  landforms: LayOfTheLand,
+  runoff: Runoff,
+  'in-view': InView,
+  'pace-it': PaceIt,
+  'take-bearing': TakeBearing,
+  'true-size': TrueSize,
+  coordinates: Coordinates,
 };
 
 const newSeed = () => Math.random().toString(36).slice(2);
@@ -54,7 +63,7 @@ export default function GameHost({ id }: { id: string }) {
     [seed, q.toString()],
   );
   const Comp = COMPONENTS[id];
-  const exit = () => back(daily ? 'daily' : 'play');
+  const exit = () => back(daily ? 'daily' : def?.family === 'craft' ? 'craft' : 'play');
   if (!Comp || !def) return <GameFrame title="Not found" onClose={exit}><div className="empty">That game could not be found.</div></GameFrame>;
   return <Comp key={seed} cfg={cfg} data={data} exit={exit} again={() => setSeed(newSeed())} />;
 }

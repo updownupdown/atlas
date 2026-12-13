@@ -1,7 +1,7 @@
 import type { SetKey } from '../data/sets';
 import type { IconName } from '../ui/Icon';
 
-export type Family = 'quiz' | 'map' | 'relations' | 'daily';
+export type Family = 'quiz' | 'map' | 'relations' | 'daily' | 'craft';
 
 export interface GameDef {
   id: string;
@@ -26,6 +26,7 @@ const MAP = { tint: '#E3EEF5', ink: '#1F5F8B' };
 const QUIZ = { tint: '#E6F2EF', ink: '#2B7A86' };
 const REL = { tint: '#FBEBDD', ink: '#A9531A' };
 const DAY = { tint: '#F6EBCB', ink: '#8A6416' };
+const CRAFT = { tint: '#EEE7DA', ink: '#7A5531' };
 
 const AREA_SETS: SetKey[] = ['countries', 'provinces', 'seas', 'straits', 'lakes', 'rivers', 'ranges', 'islands', 'deserts', 'cities', 'capitals'];
 
@@ -48,6 +49,14 @@ export const GAMES: GameDef[] = [
   { id: 'bearing', name: 'Bearing', family: 'daily', icon: 'compass', blurb: 'One mystery country. Each guess gives distance and direction', sets: [], daily: true, ...DAY },
   { id: 'warmer', name: 'Warmer', family: 'daily', icon: 'thermo', blurb: 'Guesses glow warmer as you close in', sets: [], daily: true, ...DAY },
   { id: 'clues', name: 'Clues', family: 'daily', icon: 'clue', blurb: 'Region, people, size and coast tell you higher or lower', sets: [], daily: true, ...DAY },
+  { id: 'cross-section', name: 'Cross Section', family: 'craft', icon: 'profile', blurb: 'Read the contours and pick the shape of the ground', sets: [], counts: [5, 10], defaultN: 5, ...CRAFT },
+  { id: 'landforms', name: 'Lay of the Land', family: 'craft', icon: 'contour', blurb: 'Hill, saddle, spur or valley? Name the landform', sets: [], counts: [5, 10], defaultN: 5, ...CRAFT },
+  { id: 'runoff', name: 'Runoff', family: 'craft', icon: 'water', blurb: 'Rain falls on the slope. Which way does it run?', sets: [], counts: [5, 10], defaultN: 5, ...CRAFT },
+  { id: 'in-view', name: 'In View', family: 'craft', icon: 'eye', blurb: 'Can you see one point from the other, or is a hill in the way?', sets: [], counts: [5, 10], defaultN: 5, ...CRAFT },
+  { id: 'pace-it', name: 'Pace It', family: 'craft', icon: 'scale', blurb: 'Use the scale bar to judge distance and walking time', sets: [], counts: [5, 10], defaultN: 5, ...CRAFT },
+  { id: 'take-bearing', name: 'Take a Bearing', family: 'craft', icon: 'bearing', blurb: 'Turn the dial to the bearing from A to B, even on a turned map', sets: [], counts: [5, 10], defaultN: 5, ...CRAFT },
+  { id: 'true-size', name: 'True Size', family: 'craft', icon: 'globe', blurb: 'Mercator stretches the poles. Which country is really bigger?', sets: [], counts: [5, 10], defaultN: 5, ...CRAFT },
+  { id: 'coordinates', name: 'Coordinates', family: 'craft', icon: 'grid', blurb: 'Read latitude and longitude, and find a point from them', sets: [], counts: [6, 10], defaultN: 6, ...CRAFT },
   { id: 'five-taps', name: 'Five Taps', family: 'daily', icon: 'five', blurb: 'Five cities, five taps, up to 100 points each', sets: [], daily: true, ...DAY },
 ];
 
@@ -56,6 +65,7 @@ export const FAMILIES: { key: Family; label: string }[] = [
   { key: 'map', label: 'Map skills' },
   { key: 'relations', label: 'How places relate' },
   { key: 'daily', label: 'Daily' },
+  { key: 'craft', label: 'Map Craft' },
 ];
 
 export const gameDef = (id: string) => GAMES.find((g) => g.id === id);
