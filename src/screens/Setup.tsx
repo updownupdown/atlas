@@ -104,7 +104,7 @@ export function Setup({ id }: { id: string }) {
 
       <div className="startbar">
         <button className="btn block amber" disabled={set != null && pool.length === 0} onClick={start}>
-          <Icon name="play" /> Start
+          Start <Icon name="next" />
         </button>
       </div>
     </div>
