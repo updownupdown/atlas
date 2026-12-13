@@ -131,6 +131,23 @@ export function FurtherNorth({ cfg, data, exit, again }: GameProps) {
     r.answer({ name: `${cur.a.name} or ${cur.b.name}: ${w.name}`, ok: c === w });
   };
   const fmt = (c: City) => (cur.dir === 'north' || cur.dir === 'south' ? `${Math.abs(c.at[1]).toFixed(1)}°${c.at[1] >= 0 ? 'N' : 'S'}` : `${Math.abs(c.at[0]).toFixed(1)}°${c.at[0] >= 0 ? 'E' : 'W'}`);
+  const choices = (
+    <div className="choices">
+        {cur.opts.map((c) => {
+        let cls = 'choice big';
+        if (r.result) cls += c === w ? ' good' : c === picked ? ' bad' : ' dim';
+        return (
+          <button key={c.id} className={cls} disabled={!!r.result} onClick={() => choose(c)}>
+            <span className="grow">
+              <b style={{ fontWeight: 600 }}>{c.name}</b>
+              <span className="sub" style={{ display: 'block' }}>{byId(data).get(c.country)?.name}</span>
+            </span>
+            {r.result && <span className="num sub">{fmt(c)}</span>}
+          </button>
+          );
+        })}
+    </div>
+  );
   return (
     <GameFrame
       title="Further North"
@@ -139,30 +156,20 @@ export function FurtherNorth({ cfg, data, exit, again }: GameProps) {
       onClose={exit}
       fixed
       footer={
-        r.result ? (
-          <>
-            <Feedback tone={r.result.ok ? 'good' : 'bad'}><b>{w.name}</b> is further {cur.dir}</Feedback>
-            <button className="btn block" onClick={() => { setPicked(null); r.next(); }}>Next <Icon name="next" /></button>
-          </>
-        ) : null
+        <>
+          {choices}
+          {r.result && (
+            <>
+              <Feedback tone={r.result.ok ? 'good' : 'bad'}><b>{w.name}</b> is further {cur.dir}</Feedback>
+              <button className="btn block" onClick={() => { setPicked(null); r.next(); }}>Next <Icon name="next" /></button>
+            </>
+          )}
+        </>
       }
     >
       <Prompt q={<>Which is further <span style={{ color: 'var(--amber-ink)' }}>{cur.dir}</span>?</>} />
-      <div className="choices" style={{ padding: '4px 16px 12px' }}>
-        {cur.opts.map((c) => {
-          let cls = 'choice big';
-          if (r.result) cls += c === w ? ' good' : c === picked ? ' bad' : ' dim';
-          return (
-            <button key={c.id} className={cls} disabled={!!r.result} onClick={() => choose(c)}>
-              <span className="grow">
-                <b style={{ fontWeight: 600 }}>{c.name}</b>
-                <span className="sub" style={{ display: 'block' }}>{byId(data).get(c.country)?.name}</span>
-              </span>
-              {r.result && <span className="num sub">{fmt(c)}</span>}
-            </button>
-          );
-        })}
-      </div>
+      {!scene && <div className="fn-hint"><Icon name="compass" /><span>Picture both places on the globe, then choose.</span></div>}
+
       {scene && (
         <div className="minimap tall">
           <GameMap key={cur.a.id + cur.b.id} scene={scene} box={unionBox([cur.a, cur.b].map((c) => ({ at: c.at, bbox: [c.at[0] - 4, c.at[1] - 4, c.at[0] + 4, c.at[1] + 4] as [number, number, number, number] })))} controls={false} label="Map of both cities" />
@@ -679,7 +686,7 @@ export function LineUp({ cfg, data, exit, again }: GameProps) {
       }
     >
       <Prompt q={SORT_Q[cur.by]} hint="Tap them in order. Tap again to take one back" />
-      <div className="choices" style={{ padding: '4px 16px 16px' }}>
+      <div className="choices low" style={{ padding: '4px 16px 8px' }}>
         {shown.map((t, i) => {
           const pos = order.indexOf(t.id);
           let cls = 'choice big';
