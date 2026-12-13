@@ -16,7 +16,8 @@ describe('globe painter', () => {
       const proj = geoOrthographic().rotate([-center[0], -center[1]]).translate([cx, cy]).scale(r).clipAngle(90);
       const gf = new GlobeFrame({ center, r, cx, cy, halfDiag: 2000 });
       const pts: [number, number][] = [];
-      for (let k = 0; k < 40; k++) pts.push([center[0] + ((k * 37) % 120) - 60, Math.max(-80, Math.min(80, center[1] + ((k * 23) % 100) - 50))]);
+      // steps under a degree, so no extra points are added along the way
+      for (let k = 0; k < 140; k++) pts.push([center[0] - 70 + k * 0.9, Math.max(-80, Math.min(80, center[1] - 20 + (k % 9) * 0.04))]);
       const line = new Rec();
       gf.add({ type: 'Feature', properties: { id: 'x' }, geometry: { type: 'LineString', coordinates: pts } } as never, null, line as unknown as Path2D);
       const want = pts.map((p) => proj(p)).filter((xy, i) => xy && Math.hypot(xy[0] - cx, xy[1] - cy) <= r && proj.invert!(xy) && Math.abs(proj.invert!(xy)![0] - ((pts[i][0] + 540) % 360 - 180)) < 1e-6) as [number, number][];

@@ -394,7 +394,7 @@ export function FiveTaps({ cfg, data, exit, again }: GameProps) {
         ) : show && last ? (
           <>
             <Feedback tone={last.s >= 50 ? 'good' : 'bad'} icon="pin"><span><b>{last.c.name}</b>: {fmtKm(last.d)} off · <b>{last.s}</b> points</span></Feedback>
-            <button className="btn block" onClick={() => { setShow(false); if (i >= 5) { const m = tapMap.current; if (m) m.flyTo(m.view().center, 1, 700); } }}>{i >= 5 ? 'See your score' : <>Next city <Icon name="next" /></>}</button>
+            <button className="btn block" onClick={() => { setShow(false); const m = tapMap.current; if (m) m.flyTo(m.view().center, 0.95, 700); }}>{i >= 5 ? 'See your score' : <>Next city <Icon name="next" /></>}</button>
           </>
         ) : (
           <button className="btn block amber" onClick={confirm}><Icon name="pin" /> Place pin</button>
