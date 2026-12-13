@@ -39,9 +39,26 @@ export function useUpdateReady() {
   );
 }
 
+let reloading = false;
+function reloadOnce() {
+  if (reloading) return;
+  reloading = true;
+  location.reload();
+}
+
 export function applyUpdate() {
-  if (updateSW) updateSW(true);
-  else location.reload();
+  const waiting = reg?.waiting;
+  if (waiting && 'serviceWorker' in navigator) {
+    // Tell the waiting worker to take over, then reload once it does.
+    navigator.serviceWorker.addEventListener('controllerchange', reloadOnce, { once: true });
+    waiting.postMessage({ type: 'SKIP_WAITING' });
+    setTimeout(reloadOnce, 4000);
+    return;
+  }
+  if (updateSW) {
+    updateSW(true);
+    setTimeout(reloadOnce, 4000);
+  } else reloadOnce();
 }
 
 /** Returns 'reloading' when an update was found, 'latest' when none, 'offline' on failure. */
