@@ -222,6 +222,8 @@ button { cursor: pointer; }
 .shapecard .cap { position: absolute; left: 8px; right: 8px; bottom: 8px; font-size: 16px; font-weight: 600; color: #18525a; text-align: center; }
 .choice.big { min-height: 66px; }
 .choice .sub { font-size: 16px; color: var(--ink-3); font-weight: 400; }
+.outlinestage { position: relative; flex: 1 1 0; min-height: 150px; max-height: 330px; margin: 0 20px 8px; }
+.outlinestage .outlinebox { position: absolute; top: 0; bottom: 0; left: 50%; transform: translateX(-50%); width: auto; height: auto; aspect-ratio: 1; max-width: 100%; }
 .outlinebox { width: 200px; height: 200px; background: var(--surface); border-radius: 24px; border: 1px solid var(--line-soft); box-shadow: var(--shadow-1); display: flex; align-items: center; justify-content: center; }
 .guesses { display: flex; flex-direction: column; gap: 8px; padding: 8px 16px 16px; }
 .guess { display: flex; align-items: center; gap: 12px; height: 48px; padding: 0 14px; border-radius: 14px; background: var(--surface); border: 1px solid var(--line-soft); box-shadow: var(--shadow-1); font-size: 17px; animation: rise 0.2s ease; }
@@ -268,7 +270,8 @@ html.kb .prompt .hint { display: none; }
 html.kb .warmscale { display: none; }
 html.kb .footer { padding-top: 6px; padding-bottom: 8px; gap: 6px; }
 html.kb .footer .flash { font-size: 15px; }
-html.kb .outlinebox { width: 120px; height: 120px; border-radius: 18px; }
+html.kb .outlinestage { min-height: 130px; margin-bottom: 4px; }
+html.kb .outlinebox { border-radius: 18px; }
 html.kb .guess { height: 40px; }
 html.kb .guess.empty { display: none; }
 html.kb .gamebar .top { height: 38px; }

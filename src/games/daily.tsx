@@ -119,7 +119,7 @@ export function Bearing({ cfg, data, exit, again }: GameProps) {
       }
     >
       <Prompt q="Which country is this?" hint="Each guess shows how far and which way to go" />
-      <div className="center" style={{ padding: '0 20px 8px' }}>
+      <div className="outlinestage">
         <div className="outlinebox">{outline ? <Outline g={outline} colour={done ? (won ? GOOD : HI) : '#18222E'} size={200} /> : <div className="spin" />}</div>
       </div>
       <div className="guesses">
@@ -420,7 +420,7 @@ export function FiveTaps({ cfg, data, exit, again }: GameProps) {
           const m = tapMap.current;
           if (placing && m) m.flyTo(p, m.view().zoom, 350);
         }}
-        label="World map for placing pins. Move the map so the crosshair sits on the city."
+        label={done ? 'World map showing your pins and the cities' : 'World map for placing pins. Move the map so the crosshair sits on the city.'}
       />
     </GameFrame>
   );
