@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { geoContains } from 'd3-geo';
-import { GameFrame, Prompt, Feedback, AnswerBox } from '../ui/kit';
+import { useSettings } from '../store/settings';
+import { GameFrame, Prompt, Feedback, AnswerBox, usePickHint, HintButton, HintLine } from '../ui/kit';
 import { Icon } from '../ui/Icon';
 import { DragList } from '../ui/DragList';
 import { useShapes } from '../data/useAtlas';
@@ -443,17 +444,22 @@ export function NeighbourRing({ cfg, data, exit, again }: GameProps) {
   const [state, setState] = useState<'good' | 'bad' | undefined>();
   const [gaveUp, setGaveUp] = useState(false);
   const q = r.q;
+  const s = useSettings();
+  const missing = useMemo(() => (q ? q.neighbours.filter((n) => !found.has(n)).map((n) => ({ key: n, name: ids.get(n)?.name ?? n })) : []), [q, found]);
+  // A hint first marks one missing neighbour on the map, then spells it out
+  const hint = usePickHint(missing);
+  const hintId = missing.find((m) => m.name === hint.name)?.key;
   const scene = useMemo(() => {
     if (!q) return merge({});
     const ns = new Set(q.neighbours);
     const miss = new Set(misses);
     return merge({
       borders: true,
-      countryFill: (id) => (id === q.id ? HI : found.has(id) ? GOOD : miss.has(id) ? '#E7B4AC' : gaveUp && ns.has(id) ? '#F2C46D' : undefined),
+      countryFill: (id) => (id === q.id ? HI : found.has(id) ? GOOD : miss.has(id) ? '#E7B4AC' : (gaveUp && ns.has(id)) || id === hintId ? '#F2C46D' : undefined),
       markers: data.countries.filter((c) => c.size < 75 && c.main).map((c) => ({ id: c.id, at: c.at, fill: c.id === q.id ? HI : found.has(c.id) ? GOOD : '#FBFAF6' })),
       labels: [...found].map((id) => ({ at: ids.get(id)!.at, text: ids.get(id)!.name, size: 14 })),
     });
-  }, [q, found, misses, gaveUp]);
+  }, [q, found, misses, gaveUp, hintId]);
   if (r.done) return <Summary title="Neighbour Ring" results={r.results} exit={exit} again={again} />;
   const cur = q!;
   const guess = (id: string | undefined) => {
@@ -492,14 +498,18 @@ export function NeighbourRing({ cfg, data, exit, again }: GameProps) {
             <button className="btn block" onClick={next}>Next <Icon name="next" /></button>
           </>
         ) : (
+          <>
+          <HintLine hint={hint} />
           <AnswerBox
             key={cur.id}
             pool={all}
             state={state}
+            hintText={hint.text}
             placeholder="Name a neighbour, or tap it"
             onSubmit={(it) => guess(it?.id)}
-            extra={<button className="btn ghost" style={{ padding: '0 14px' }} onClick={() => { setGaveUp(true); r.answer({ name: cur.name, ok: false, detail: `${found.size} of ${cur.neighbours.length}` }); }}>Give up</button>}
+            extra={<>{s.hints && <HintButton hint={hint} />}<button className="btn ghost" style={{ padding: '0 14px' }} onClick={() => { setGaveUp(true); r.answer({ name: cur.name, ok: false, detail: `${found.size} of ${cur.neighbours.length}` }); }}>Give up</button></>}
           />
+          </>
         )
       }
     >

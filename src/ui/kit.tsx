@@ -148,7 +148,7 @@ export function AnswerBox<T extends Answerable>({
     if (!raw.trim()) return;
     const found = picked ?? pool.find((p) => matches(raw, p)) ?? null;
     onSubmit(found, raw);
-    if (clearOnSubmit) setV('');
+    if (clearOnSubmit) setV(hintText ?? '');
     setSel(-1);
     ref.current?.focus({ preventScroll: true });
   };
@@ -244,6 +244,34 @@ export function Sheet({ onClose, children }: { onClose: () => void; children: Re
   );
 }
 
+/**
+ * A centred card with room around it: tap outside, press Escape or use the
+ * X to close. Used for Settings, the map features menu and Wikipedia.
+ */
+export function Modal({ title, sub, onClose, children, className = '', label }: { title: ReactNode; sub?: ReactNode; onClose: () => void; children: ReactNode; className?: string; label?: string }) {
+  useEffect(() => {
+    const k = (e: KeyboardEvent) => e.key === 'Escape' && onClose();
+    window.addEventListener('keydown', k);
+    return () => window.removeEventListener('keydown', k);
+  }, [onClose]);
+  return (
+    <div className="modalwrap" onClick={onClose}>
+      <div className={'modal ' + className} role="dialog" aria-modal="true" aria-label={label ?? (typeof title === 'string' ? title : undefined)} onClick={(e) => e.stopPropagation()}>
+        <div className="modalhead">
+          <div className="grow">
+            <div className="title">{title}</div>
+            {sub && <div className="sub">{sub}</div>}
+          </div>
+          <button className="iconbtn" aria-label="Close" onClick={onClose}>
+            <Icon name="close" />
+          </button>
+        </div>
+        <div className="modalbody">{children}</div>
+      </div>
+    </div>
+  );
+}
+
 export function Seg<T extends string | number>({ value, options, onChange, label }: { value: T; options: { v: T; label: string }[]; onChange: (v: T) => void; label?: string }) {
   return (
     <div className="seg" role="radiogroup" aria-label={label}>
@@ -275,6 +303,85 @@ export function Loading() {
   return (
     <div className="center" style={{ flex: 1, padding: 40 }}>
       <div className="spin" />
+    </div>
+  );
+}
+
+/**
+ * Progressive letter hints: each tap shows one more letter of `name`.
+ * Resets when the name changes.
+ */
+export function useLetterHint(name: string | undefined) {
+  const [k, setK] = useState(0);
+  useEffect(() => setK(0), [name]);
+  const n = letterCount(name);
+  return hintOf(name, k, k > 0, !!name && k >= n, () => setK((x) => Math.min(n, x + 1)));
+}
+
+/**
+ * Letter hints for games with many answers left (Name Them All, Neighbour
+ * Ring): the first tap picks one of the answers still missing, and later taps
+ * show more of it. Once it's found, the next tap picks another.
+ */
+export function usePickHint(cands: { key?: string; name: string }[]) {
+  const [st, setSt] = useState<{ key: string; k: number } | null>(null);
+  const [used, setUsed] = useState(false);
+  const cur = st ? cands.find((c) => (c.key ?? c.name) === st.key) : undefined;
+  const name = cur?.name;
+  const k = cur ? st!.k : 0;
+  const n = letterCount(name);
+  return hintOf(name, k, used, cur ? k >= n : cands.length === 0, () => {
+    setUsed(true);
+    if (cur) setSt({ key: st!.key, k: Math.min(n, k + 1) });
+    else if (cands.length) {
+      const c = cands[Math.floor(Math.random() * cands.length)];
+      setSt({ key: c.key ?? c.name, k: 1 });
+    }
+  }, true);
+}
+
+const isLetter = (ch: string) => /[\p{L}\p{N}]/u.test(ch);
+const letterCount = (name?: string) => (name ? [...name].filter(isLetter).length : 0);
+
+function hintOf(name: string | undefined, k: number, used: boolean, full: boolean, more: () => void, picks = false) {
+  // index in `name` just after the k-th letter
+  let cut = 0;
+  if (name && k) {
+    let seen = 0;
+    for (cut = 0; cut < name.length && seen < k; cut++) if (isLetter(name[cut])) seen++;
+  }
+  return { k, used, full, more, picks, text: name && k ? name.slice(0, cut) : undefined, name };
+}
+
+/** The hint button that sits beside an answer box. */
+export function HintButton({ hint }: { hint: ReturnType<typeof useLetterHint> }) {
+  return (
+    <button
+      className="btn ghost"
+      style={{ width: 56, padding: 0 }}
+      aria-label={hint.k ? 'Show another letter' : 'Show a hint'}
+      disabled={hint.full || (!hint.name && !hint.picks)}
+      onPointerDown={(e) => e.preventDefault()}
+      onClick={hint.more}
+    >
+      <Icon name="hint" />
+    </button>
+  );
+}
+
+/** Shows the hinted letters with blanks for the rest, e.g. "K e _ _ _". */
+export function HintLine({ hint }: { hint: ReturnType<typeof useLetterHint> }) {
+  if (!hint.name || !hint.k) return null;
+  let seen = 0;
+  const cells = [...hint.name].map((ch, i) => {
+    if (!/[\p{L}\p{N}]/u.test(ch)) return <span key={i} className="hgap">{ch === ' ' ? '' : ch}</span>;
+    seen++;
+    return <span key={i} className={'hcell' + (seen <= hint.k ? ' on' : '')}>{seen <= hint.k ? ch.toUpperCase() : ''}</span>;
+  });
+  return (
+    <div className="hintline" aria-label={`Hint: starts with ${hint.text}`}>
+      <Icon name="hint" />
+      <span className="hcells">{cells}</span>
     </div>
   );
 }

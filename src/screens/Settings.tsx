@@ -1,14 +1,30 @@
-import { useRef, useState } from 'react';
+import { useRef, useState, useSyncExternalStore } from 'react';
 import { useSettings, setSettings } from '../store/settings';
 import { exportAll, importAll, resetAll } from '../store/progress';
 import { db } from '../store/db';
 import { useData } from '../data/useAtlas';
 import { Icon } from '../ui/Icon';
-import { Seg, Switch } from '../ui/kit';
-import { back } from '../lib/router';
+import { Seg, Switch, Modal } from '../ui/kit';
 import { checkForUpdates, BUILD } from '../pwa';
 
-export function Settings() {
+let open = false;
+const subs = new Set<() => void>();
+export function openSettings() {
+  open = true;
+  subs.forEach((f) => f());
+}
+function closeSettings() {
+  open = false;
+  subs.forEach((f) => f());
+}
+
+/** Rendered once by the app; shows Settings as a modal when it's opened. */
+export function SettingsHost() {
+  const isOpen = useSyncExternalStore((f) => (subs.add(f), () => subs.delete(f)), () => open);
+  return isOpen ? <Settings onClose={closeSettings} /> : null;
+}
+
+function Settings({ onClose }: { onClose: () => void }) {
   const s = useSettings();
   const data = useData()!;
   const [upd, setUpd] = useState<'idle' | 'checking' | 'latest' | 'offline' | 'reloading'>('idle');
@@ -56,14 +72,7 @@ export function Settings() {
   };
 
   return (
-    <div className="page" style={{ paddingBottom: 40 }}>
-      <div className="page-head" style={{ alignItems: 'center' }}>
-        <button className="iconbtn" aria-label="Back" onClick={() => back('')}>
-          <Icon name="back" />
-        </button>
-        <h1 className="grow" style={{ fontSize: 26 }}>Settings</h1>
-      </div>
-
+    <Modal title="Settings" onClose={onClose}>
       <div className="section">
         <h2>Map</h2>
         <div className="list">
@@ -162,6 +171,6 @@ export function Settings() {
         </div>
         <p className="muted" style={{ margin: 0 }}>Atlas works offline once it has loaded. Your progress stays on this device.</p>
       </div>
-    </div>
+    </Modal>
   );
 }

@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { GameFrame, Prompt, Feedback, AnswerBox } from '../ui/kit';
+import { GameFrame, Prompt, Feedback, AnswerBox, useLetterHint, HintButton, HintLine } from '../ui/kit';
+import { useSettings } from '../store/settings';
 import { Icon } from '../ui/Icon';
 import { useShapes } from '../data/useAtlas';
 import { loadHiCountries, type AtlasData, type City, type Country, type Geo, type LonLat } from '../data/atlas';
@@ -75,6 +76,8 @@ interface Guess { id: string }
 
 export function Bearing({ cfg, data, exit, again }: GameProps) {
   const target = useMemo(() => mystery(data, 'bearing', cfg), [data, cfg]);
+  const sets = useSettings();
+  const hint = useLetterHint(target.name);
   const ids = byId(data);
   const { st, save, loaded } = useDaily<{ guesses: Guess[] }>('bearing', cfg, { guesses: [] });
   const [hi, setHi] = useState<Map<string, Geo> | null>(null);
@@ -109,12 +112,13 @@ export function Bearing({ cfg, data, exit, again }: GameProps) {
       footer={
         done ? (
           <EndFooter cfg={cfg} exit={exit} again={again}>
-            <Feedback tone={won ? 'good' : 'bad'}>{won ? <>Found <b><W hint="country">{target.name}</W></b> in {rows.length}</> : <>It was <b><W hint="country">{target.name}</W></b></>}</Feedback>
+            <Feedback tone={won ? 'good' : 'bad'}>{won ? <>Found <b><W hint="country">{target.name}</W></b> in {rows.length}{hint.used ? ', with a hint' : ''}</> : <>It was <b><W hint="country">{target.name}</W></b></>}</Feedback>
           </EndFooter>
         ) : loaded ? (
           <>
             {bad && <div className="flash bad">{bad}</div>}
-            <AnswerBox pool={countryPool(data)} placeholder={`Guess ${st.guesses.length + 1} of ${max}`} onSubmit={(it, raw) => (it ? guess(it.country!) : setBad(`No country called “${raw.trim()}”`))} />
+            <HintLine hint={hint} />
+            <AnswerBox pool={countryPool(data)} hintText={hint.text} extra={sets.hints ? <HintButton hint={hint} /> : undefined} placeholder={`Guess ${st.guesses.length + 1} of ${max}`} onSubmit={(it, raw) => (it ? guess(it.country!) : setBad(`No country called “${raw.trim()}”`))} />
           </>
         ) : null
       }
@@ -153,6 +157,8 @@ export function warmth(d: number) {
 
 export function Warmer({ cfg, data, exit, again }: GameProps) {
   const target = useMemo(() => mystery(data, 'warmer', cfg), [data, cfg]);
+  const sets = useSettings();
+  const hint = useLetterHint(target.name);
   const ids = byId(data);
   const shapes = useShapes();
   const { st, save, loaded } = useDaily<{ guesses: Guess[] }>('warmer', cfg, { guesses: [] });
@@ -203,12 +209,13 @@ export function Warmer({ cfg, data, exit, again }: GameProps) {
       footer={
         won ? (
           <EndFooter cfg={cfg} exit={exit} again={again}>
-            <Feedback tone="good">Found <b><W hint="country">{target.name}</W></b> in {st.guesses.length} guesses</Feedback>
+            <Feedback tone="good">Found <b><W hint="country">{target.name}</W></b> in {st.guesses.length} guesses{hint.used ? ', with a hint' : ''}</Feedback>
           </EndFooter>
         ) : loaded ? (
           <>
             {bad ? <div className="flash bad">{bad}</div> : closest ? <div className="flash"><span>{lastG && lastG.id !== closest.id && <><b>{ids.get(lastG.id)!.name}</b> is {awayText(dist.get(lastG.id)!)}. </>}Warmest so far: <b>{ids.get(closest.id)!.name}</b>, {awayText(dist.get(closest.id)!)}</span></div> : null}
-            <AnswerBox pool={countryPool(data)} placeholder="Guess a country" onSubmit={(it, raw) => (it ? guess(it.country!) : setBad(`No country called “${raw.trim()}”`))} />
+            <HintLine hint={hint} />
+            <AnswerBox pool={countryPool(data)} hintText={hint.text} extra={sets.hints ? <HintButton hint={hint} /> : undefined} placeholder="Guess a country" onSubmit={(it, raw) => (it ? guess(it.country!) : setBad(`No country called “${raw.trim()}”`))} />
           </>
         ) : null
       }
@@ -235,6 +242,8 @@ function cmp(a: number, b: number) {
 
 export function Clues({ cfg, data, exit, again }: GameProps) {
   const target = useMemo(() => mystery(data, 'clues', cfg), [data, cfg]);
+  const sets = useSettings();
+  const hint = useLetterHint(target.name);
   const ids = byId(data);
   const { st, save, loaded } = useDaily<{ guesses: Guess[] }>('clues', cfg, { guesses: [] });
   const [bad, setBad] = useState('');
@@ -269,12 +278,13 @@ export function Clues({ cfg, data, exit, again }: GameProps) {
       footer={
         done ? (
           <EndFooter cfg={cfg} exit={exit} again={again}>
-            <Feedback tone={won ? 'good' : 'bad'}>{won ? <>Found <b><W hint="country">{target.name}</W></b> in {rows.length}</> : <>It was <b><W hint="country">{target.name}</W></b></>}</Feedback>
+            <Feedback tone={won ? 'good' : 'bad'}>{won ? <>Found <b><W hint="country">{target.name}</W></b> in {rows.length}{hint.used ? ', with a hint' : ''}</> : <>It was <b><W hint="country">{target.name}</W></b></>}</Feedback>
           </EndFooter>
         ) : loaded ? (
           <>
             {bad && <div className="flash bad">{bad}</div>}
-            <AnswerBox pool={countryPool(data)} placeholder={`Guess ${st.guesses.length + 1} of ${max}`} onSubmit={(it, raw) => (it ? guess(it.country!) : setBad(`No country called “${raw.trim()}”`))} />
+            <HintLine hint={hint} />
+            <AnswerBox pool={countryPool(data)} hintText={hint.text} extra={sets.hints ? <HintButton hint={hint} /> : undefined} placeholder={`Guess ${st.guesses.length + 1} of ${max}`} onSubmit={(it, raw) => (it ? guess(it.country!) : setBad(`No country called “${raw.trim()}”`))} />
           </>
         ) : null
       }

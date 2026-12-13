@@ -63,7 +63,7 @@ export default function GameHost({ id }: { id: string }) {
     [seed, q.toString()],
   );
   const Comp = COMPONENTS[id];
-  const exit = () => back(daily ? '' : 'play');
+  const exit = () => back(daily ? 'today' : 'play');
   if (!Comp || !def) return <GameFrame title="Not found" onClose={exit}><div className="empty">That game could not be found.</div></GameFrame>;
   return <Comp key={seed} cfg={cfg} data={data} exit={exit} again={() => setSeed(newSeed())} />;
 }

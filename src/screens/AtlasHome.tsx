@@ -5,34 +5,19 @@ import { useData, useShapes } from '../data/useAtlas';
 import { items, SETS, setDef, type Item, type SetKey } from '../data/sets';
 import { counts, mastery, useProgressVersion } from '../store/progress';
 import { setSettings, useSettings } from '../store/settings';
-import { Icon, type IconName } from '../ui/Icon';
-import { Flag, MasteryBar, Sheet } from '../ui/kit';
+import { Icon } from '../ui/Icon';
+import { SET_ICON } from '../ui/setIcons';
+import { Flag, MasteryBar, Sheet, Modal } from '../ui/kit';
 import { go } from '../lib/router';
+import { openSettings } from './Settings';
 import { distToShape, fmtKm, fmtNum } from '../map/geo';
 import { byId, itemRegion } from '../games/common';
-import { useDailyStatus, today } from '../store/daily';
 import type { AtlasData, LonLat } from '../data/atlas';
-import { REGIONS, GAMES } from '../games/registry';
-import { prettyDate } from '../store/daily';
 import { W, openWiki } from '../wiki/Wiki';
 import { hintFor } from '../wiki/wiki';
 
 const LAYER_KEY = 'atlas.layer';
 
-export const SET_ICON: Record<SetKey, IconName> = {
-  countries: 'globe',
-  capitals: 'capital',
-  flags: 'flag',
-  cities: 'city',
-  seas: 'wave',
-  straits: 'strait',
-  rivers: 'stream',
-  lakes: 'water',
-  ranges: 'mountain',
-  islands: 'island',
-  deserts: 'dune',
-  provinces: 'map',
-};
 
 const STATE_LABEL = { unseen: 'Not met yet', learning: 'Learning', known: 'Known', mastered: 'Mastered' } as const;
 
@@ -94,140 +79,50 @@ export function AtlasHome() {
   const knownish = c.known + c.mastered;
 
   return (
-    <div className="page">
-      <div className="page-head">
-        <div>
-          <h1>Atlas</h1>
-          <p>Tap anywhere to explore. The map fills in as you learn.</p>
-        </div>
-        <button className="iconbtn" aria-label="Settings" onClick={() => go('settings')}>
+    <div className="atlaspage">
+      <MapView ref={map} scene={scene} projection={settings.view} onTap={onTap} center={[10, 28]} zoom={settings.view === 'flat' ? 1 : 0.95} ariaLabel={`World map showing ${setDef(layer).label}`} />
+      <div className="atlastop">
+        <button className="layerbtn" onClick={() => setPicking(true)} aria-haspopup="dialog">
+          <Icon name={SET_ICON[layer]} size={20} />
+          <span>{setDef(layer).label}</span>
+          <Icon name="down" size={18} />
+        </button>
+        <button className="iconbtn glassbtn" aria-label="Settings" onClick={openSettings}>
           <Icon name="sliders" />
         </button>
       </div>
-      <div className="section">
-        <div className="globecard">
-          <MapView ref={map} scene={scene} projection={settings.view} onTap={onTap} center={[10, 28]} zoom={settings.view === 'flat' ? 1 : 0.95} ariaLabel={`World map showing ${setDef(layer).label}`} />
-          <div className="mapctl">
-            <button className="iconbtn" aria-label={settings.view === 'globe' ? 'Show flat map' : 'Show globe'} onClick={() => setSettings({ view: settings.view === 'globe' ? 'flat' : 'globe' })}>
-              <Icon name={settings.view === 'globe' ? 'map' : 'globe'} />
-            </button>
-            <button className="iconbtn" aria-label="Zoom in" onClick={() => { const vw = map.current!.view(); map.current!.flyTo(vw.center, vw.zoom * 1.8, 350); }}>
-              <Icon name="plus" />
-            </button>
-            <button className="iconbtn" aria-label="Zoom out" onClick={() => { const vw = map.current!.view(); map.current!.flyTo(vw.center, vw.zoom / 1.8, 350); }}>
-              <Icon name="minus" />
-            </button>
-          </div>
-          <button className="layerbtn" onClick={() => setPicking(true)} aria-haspopup="dialog">
-            <Icon name={SET_ICON[layer]} size={20} />
-            <span>{setDef(layer).label}</span>
-            <Icon name="down" size={18} />
-          </button>
-          <div className="legend">
-            <span><i style={{ background: 'var(--m-learning)' }} />Learning</span>
-            <span><i style={{ background: 'var(--m-known)' }} />Known</span>
-            <span><i style={{ background: 'var(--m-mastered)' }} />Mastered</span>
-          </div>
-        </div>
-        <div className="card tight">
-          <div className="row">
-            <div className="grow">
-              <div className="eyebrow">{setDef(layer).label}</div>
-              <div style={{ fontSize: 18, fontWeight: 600 }} className="num">
-                {knownish} of {list.length} known
-              </div>
-            </div>
-            <button className="btn small soft" onClick={() => go(`setup/${layer === 'flags' ? 'flag-call' : layer === 'capitals' ? 'capital-call' : 'find-it'}?set=${layer}`)}>
-              <Icon name="play" size={20} /> Play
-            </button>
-          </div>
-          <div style={{ marginTop: 10 }}>
-            <MasteryBar c={c} total={list.length} />
-          </div>
-        </div>
+      <div className="mapctl">
+        <button className="iconbtn glassbtn" aria-label={settings.view === 'globe' ? 'Show flat map' : 'Show globe'} onClick={() => setSettings({ view: settings.view === 'globe' ? 'flat' : 'globe' })}>
+          <Icon name={settings.view === 'globe' ? 'map' : 'globe'} />
+        </button>
+        <button className="iconbtn glassbtn" aria-label="Zoom in" onClick={() => { const vw = map.current!.view(); map.current!.flyTo(vw.center, vw.zoom * 1.8, 350); }}>
+          <Icon name="plus" />
+        </button>
+        <button className="iconbtn glassbtn" aria-label="Zoom out" onClick={() => { const vw = map.current!.view(); map.current!.flyTo(vw.center, vw.zoom / 1.8, 350); }}>
+          <Icon name="minus" />
+        </button>
       </div>
-
-      <DailyList />
-      <NextUp data={data} territories={settings.territories} v={v} />
+      <div className="atlasdock">
+        <div className="row">
+          <div className="grow">
+            <div style={{ fontSize: 18, fontWeight: 600 }} className="num">
+              {knownish} of {list.length} {setDef(layer).label.toLowerCase()} known
+            </div>
+            <div className="legendrow">
+              <span><i style={{ background: 'var(--m-learning)' }} />Learning</span>
+              <span><i style={{ background: 'var(--m-known)' }} />Known</span>
+              <span><i style={{ background: 'var(--m-mastered)' }} />Mastered</span>
+            </div>
+          </div>
+          <button className="btn small" onClick={() => go(`setup/${layer === 'flags' ? 'flag-call' : layer === 'capitals' ? 'capital-call' : 'find-it'}?set=${layer}`)}>
+            <Icon name="play" size={20} /> Play
+          </button>
+        </div>
+        <MasteryBar c={c} total={list.length} />
+      </div>
 
       {picking && <LayerSheet data={data} territories={settings.territories} current={layer} onPick={(k) => { pick(k); setPicking(false); }} onClose={() => setPicking(false)} v={v} />}
       {sel && <FeatureSheet it={sel} data={data} onClose={() => setSel(null)} />}
-    </div>
-  );
-}
-
-function NextUp({ data, territories, v }: { data: AtlasData; territories: boolean; v: number }) {
-  const next = useMemo(() => {
-    const all = items(data, 'countries', territories);
-    let best: { region: string; known: number; total: number; score: number } | null = null;
-    for (const r of REGIONS) {
-      const list = all.filter((it) => it.country!.region === r);
-      if (!list.length) continue;
-      const c = counts(list.map((it) => it.key));
-      const known = c.known + c.mastered;
-      const started = c.learning + known > 0;
-      const left = (list.length - known) / list.length;
-      // keep going where you started, otherwise the region with the most to discover
-      const score = left > 0 ? (started ? 2 : 1) + left : 0;
-      if (!best || score > best.score) best = { region: r, known, total: list.length, score };
-    }
-    return best;
-  }, [data, territories, v]);
-  if (!next) return null;
-  return (
-    <div className="section">
-      <h2>Next up</h2>
-      <div className="card">
-        <div className="row">
-          <span className="ic big" style={{ background: 'var(--sea-soft)', color: 'var(--sea)' }}>
-            <Icon name="target" />
-          </span>
-          <div className="grow">
-            <div style={{ fontSize: 18, fontWeight: 600 }}>Countries of {next.region}</div>
-            <div className="muted num">
-              {next.known} of {next.total} known
-            </div>
-          </div>
-        </div>
-        <button className="btn block" style={{ marginTop: 14 }} onClick={() => go(`setup/find-it?set=countries&region=${next.region}`)}>
-          Explore {next.region}
-        </button>
-      </div>
-    </div>
-  );
-}
-
-const DAILIES = GAMES.filter((g) => g.daily);
-
-function DailyList() {
-  const date = today();
-  const st = useDailyStatus(DAILIES.map((g) => g.id), date);
-  return (
-    <div className="section">
-      <h2>Today's puzzles <span className="h2sub">{prettyDate(date)}</span></h2>
-      <div className="gamelist">
-        {DAILIES.map((g) => {
-          const s = st[g.id] as { done: boolean; data: { summary?: string } } | undefined;
-          return (
-            <button key={g.id} className="gamerow" onClick={() => go(`game/${g.id}?daily=${date}`)}>
-              <span className="ic" style={{ background: g.tint, color: g.ink }}>
-                <Icon name={g.icon} />
-              </span>
-              <span className="txt">
-                <b>{g.name}</b>
-                <span className="d">{s?.done ? s.data?.summary ?? 'Played' : s ? 'Carry on where you left off' : g.blurb}</span>
-              </span>
-              {s?.done ? (
-                <span className="tick" aria-label="Played">
-                  <Icon name="check" size={18} />
-                </span>
-              ) : (
-                <Icon name="next" size={20} color="var(--ink-3)" />
-              )}
-            </button>
-          );
-        })}
-      </div>
     </div>
   );
 }
@@ -236,13 +131,7 @@ function LayerSheet({ data, territories, current, onPick, onClose, v }: { data: 
   void v;
   const groups = ['Human', 'Physical', 'Regional'] as const;
   return (
-    <Sheet onClose={onClose}>
-      <div className="row" style={{ marginBottom: 6 }}>
-        <div className="title grow">Show on the map</div>
-        <button className="iconbtn" aria-label="Close" onClick={onClose}>
-          <Icon name="close" />
-        </button>
-      </div>
+    <Modal title="Show on the map" onClose={onClose}>
       {groups.map((g) => (
         <div className="layergroup" key={g}>
           <h2>{g === 'Human' ? 'Countries and cities' : g === 'Physical' ? 'Land and water' : 'Provinces and states'}</h2>
@@ -265,14 +154,13 @@ function LayerSheet({ data, territories, current, onPick, onClose, v }: { data: 
                     </div>
                     <MasteryBar c={c} total={list.length} />
                   </div>
-                  {on && <Icon name="check" size={20} color="var(--sea)" />}
                 </button>
               );
             })}
           </div>
         </div>
       ))}
-    </Sheet>
+    </Modal>
   );
 }
 

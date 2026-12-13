@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { geoArea, geoAzimuthalEqualArea, geoCentroid, geoPath } from 'd3-geo';
 import type { MultiPolygon, Polygon } from 'geojson';
 import { Rating } from 'ts-fsrs';
-import { GameFrame, Prompt, Feedback, AnswerBox, Choices } from '../ui/kit';
+import { GameFrame, Prompt, Feedback, AnswerBox, Choices, useLetterHint, HintButton, HintLine } from '../ui/kit';
 import { Icon } from '../ui/Icon';
 import { useShapes } from '../data/useAtlas';
 import { loadHiCountries, type Geo, type LonLat } from '../data/atlas';
@@ -173,15 +173,15 @@ export function BareEarth({ cfg, data, exit, again }: GameProps) {
   const pool = useMemo(() => poolFor(data, cfg), [data, cfg]);
   const [qs] = useState(() => roundItems(data, cfg, seeded(cfg.seed)));
   const r = useRound(qs);
-  const [hintK, setHintK] = useState(0);
   const [bad, setBad] = useState('');
   const q = r.q;
+  const hint = useLetterHint(q?.name);
   const opts = useMemo(() => (q ? choiceList(q, neighboursOf(q, pool, 8, Math.random), 4, Math.random) : []), [q, pool]);
   const scene = useMemo(() => (q ? merge({ borders: false, relief: true, graticule: true }, highlight(q, HI, { label: !!r.result, fillAlpha: 0.45 })) : merge({})), [q, r.result]);
   if (r.done) return <Summary title="Bare Earth" results={r.results} exit={exit} again={again} />;
   const it = q!;
   const done = (ok: boolean, given?: string) => {
-    record(it.key, ok, ok ? (hintK ? Rating.Hard : Rating.Good) : Rating.Again);
+    record(it.key, ok, ok ? (hint.used ? Rating.Hard : Rating.Good) : Rating.Again);
     r.answer({ name: it.name, ok, detail: ok ? undefined : given });
   };
   return (
@@ -195,23 +195,24 @@ export function BareEarth({ cfg, data, exit, again }: GameProps) {
         r.result ? (
           <>
             <Feedback tone={r.result.ok ? 'good' : 'bad'}>{r.result.ok ? <>Yes, <b><W hint={hintFor(cfg.set)}>{it.name}</W></b></> : <>This is <b><W hint={hintFor(cfg.set)}>{it.name}</W></b></>}</Feedback>
-            <button className="btn block" onClick={() => { setHintK(0); setBad(''); r.next(); }}>Next <Icon name="next" /></button>
+            <button className="btn block" onClick={() => { setBad(''); r.next(); }}>Next <Icon name="next" /></button>
           </>
         ) : s.answers === 'choices' ? (
           <Choices options={opts} label={(o) => o.name} onPick={(o) => done(o.key === it.key, o.name)} columns={2} />
         ) : (
           <>
             {bad && <div className="flash bad">{bad}</div>}
+            <HintLine hint={hint} />
             <AnswerBox
               key={it.key}
               pool={pool}
-              hintText={hintK ? it.name.slice(0, hintK) : undefined}
+              hintText={hint.text}
               placeholder={`Name this ${it.kind.toLowerCase()}`}
               onSubmit={(x, raw) => {
                 if (!x) return setBad(`Nothing called “${raw.trim()}” in ${setDef(cfg.set).label.toLowerCase()}. Try again`);
                 done(x.key === it.key, x.name);
               }}
-              extra={s.hints ? <button className="btn ghost" style={{ width: 56, padding: 0 }} aria-label="Show the next letter" onClick={() => setHintK((k) => k + 1)}><Icon name="hint" /></button> : undefined}
+              extra={s.hints ? <HintButton hint={hint} /> : undefined}
             />
           </>
         )

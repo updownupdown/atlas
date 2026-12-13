@@ -6,6 +6,8 @@ import { useSettings } from '../store/settings';
 import { Icon } from '../ui/Icon';
 import { useData } from '../data/useAtlas';
 import { poolFor } from '../games/common';
+import { SET_ICON } from '../ui/setIcons';
+import { RegionThumb } from '../ui/RegionThumb';
 
 const COUNTRYISH: SetKey[] = ['countries', 'flags', 'capitals'];
 
@@ -55,12 +57,23 @@ export function Setup({ id }: { id: string }) {
       {g.sets.length > 1 && (
         <div className="section">
           <h2>What to play with</h2>
-          <div className="pills">
-            {g.sets.map((k) => (
-              <button key={k} className={'chip' + (set === k ? ' on' : '')} onClick={() => setSet(k)}>
-                {setDef(k).label}
-              </button>
-            ))}
+          <div className="optlist" role="radiogroup" aria-label="What to play with">
+            {g.sets.map((k) => {
+              const on = set === k;
+              const n = poolFor(data, { set: k, territories: settings.territories }).length;
+              return (
+                <button key={k} className={'opt' + (on ? ' on' : '')} role="radio" aria-checked={on} onClick={() => setSet(k)}>
+                  <span className="ic">
+                    <Icon name={SET_ICON[k]} size={22} />
+                  </span>
+                  <span className="grow">
+                    <b>{setDef(k).label}</b>
+                    <span className="d num">{n} to learn</span>
+                  </span>
+                  <span className="radio" aria-hidden="true" />
+                </button>
+              );
+            })}
           </div>
         </div>
       )}
@@ -68,15 +81,19 @@ export function Setup({ id }: { id: string }) {
       {showRegions && (
         <div className="section">
           <h2>Where</h2>
-          <div className="pills">
-            <button className={'chip' + (!region ? ' on' : '')} onClick={() => setRegion('')}>
-              Whole world
-            </button>
-            {REGIONS.map((r) => (
-              <button key={r} className={'chip' + (region === r ? ' on' : '')} onClick={() => setRegion(r)}>
-                {r}
-              </button>
-            ))}
+          <div className="regiongrid" role="radiogroup" aria-label="Where">
+            {['', ...REGIONS].map((r) => {
+              const on = region === r;
+              return (
+                <button key={r || 'world'} className={'regiontile' + (on ? ' on' : '') + (r ? '' : ' wide')} role="radio" aria-checked={on} onClick={() => setRegion(r)}>
+                  <RegionThumb data={data} region={r} on={on} />
+                  <span className="lbl">
+                    {r || 'Whole world'}
+                    <span className="radio" aria-hidden="true" />
+                  </span>
+                </button>
+              );
+            })}
           </div>
         </div>
       )}

@@ -1,6 +1,7 @@
 import { useEffect, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { loadArticle, type Article, type Hint } from './wiki';
 import { Icon } from '../ui/Icon';
+import { Modal } from '../ui/kit';
 
 interface Ask {
   name: string;
@@ -66,27 +67,13 @@ function WikiSheet({ ask, onClose }: { ask: Ask; onClose: () => void }) {
       (x) => live && setA(x),
       () => live && setA(null),
     );
-    const esc = (e: KeyboardEvent) => e.key === 'Escape' && onClose();
-    window.addEventListener('keydown', esc);
     return () => {
       live = false;
-      window.removeEventListener('keydown', esc);
     };
   }, []);
   return (
-    <>
-      <div className="scrim wikiscrim" onClick={onClose} />
-      <div className="sheet wikisheet" role="dialog" aria-label={a?.title ?? ask.name}>
-        <div className="wikihead">
-          <div className="grow">
-            <div className="title">{a?.title ?? ask.name}</div>
-            {a?.description && <div className="muted">{cap(a.description)}</div>}
-          </div>
-          <button className="iconbtn" aria-label="Close" onClick={onClose}>
-            <Icon name="close" />
-          </button>
-        </div>
-        <div className="wikibody">
+    <Modal className="wikimodal" title={a?.title ?? ask.name} sub={a?.description ? cap(a.description) : undefined} onClose={onClose}>
+        <div className="wikicontent">
           {a === undefined ? (
             <div className="wikiload">
               <div className="skel img" />
@@ -144,8 +131,7 @@ function WikiSheet({ ask, onClose }: { ask: Ask; onClose: () => void }) {
             </>
           )}
         </div>
-      </div>
-    </>
+    </Modal>
   );
 }
 

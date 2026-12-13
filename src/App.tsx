@@ -1,11 +1,12 @@
-import { lazy, Suspense } from 'react';
+import { lazy, Suspense, useEffect } from 'react';
 import { useRoute, go } from './lib/router';
 import { Icon, type IconName } from './ui/Icon';
 import { Loading } from './ui/kit';
 import { useData } from './data/useAtlas';
 import { AtlasHome } from './screens/AtlasHome';
 import { Play } from './screens/Play';
-import { Settings } from './screens/Settings';
+import { SettingsHost, openSettings } from './screens/Settings';
+import { Today } from './screens/Today';
 import { Setup } from './screens/Setup';
 import { useUpdateReady, applyUpdate } from './pwa';
 import { CrashGuard } from './ui/Crash';
@@ -15,6 +16,7 @@ const GameHost = lazy(() => import('./screens/GameHost'));
 
 const TABS: { key: string; label: string; icon: IconName }[] = [
   { key: '', label: 'Atlas', icon: 'globe' },
+  { key: 'today', label: 'Today', icon: 'daily' },
   { key: 'play', label: 'Play', icon: 'play' },
 ];
 
@@ -23,14 +25,21 @@ export function App() {
   const data = useData();
   const updateReady = useUpdateReady();
   const top = path[0] ?? '';
-  const isTab = TABS.some((t) => t.key === top) || top === 'daily' || top === 'craft';
-  const tab = top === 'play' || top === 'craft' || top === 'setup' || top === 'game' ? 'play' : '';
+  const isTab = TABS.some((t) => t.key === top) || top === 'daily' || top === 'craft' || top === 'settings';
+  const tab = top === 'play' || top === 'craft' || top === 'setup' || top === 'game' ? 'play' : top === 'today' || top === 'daily' ? 'today' : '';
+  // old links to the Settings page open the Settings modal over the globe
+  useEffect(() => {
+    if (top === 'settings') {
+      go('', true);
+      openSettings();
+    }
+  }, [top]);
 
   let body;
   if (!data) body = <Loading />;
   else if (top === 'play') body = <Play />;
   else if (top === 'craft') body = <Play />;
-  else if (top === 'settings') body = <Settings />;
+  else if (top === 'today' || top === 'daily') body = <Today />;
   else if (top === 'setup') body = <Setup id={path[1]} />;
   else if (top === 'game') body = null;
   else body = <AtlasHome />;
@@ -57,6 +66,7 @@ export function App() {
           </Suspense>
         </CrashGuard>
       )}
+      <SettingsHost />
       <WikiHost />
       {updateReady && top !== 'game' && (
         <div className="toast" role="status">

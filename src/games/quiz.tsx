@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Rating } from 'ts-fsrs';
-import { GameFrame, Prompt, Feedback, AnswerBox, Choices, Flag } from '../ui/kit';
+import { GameFrame, Prompt, Feedback, AnswerBox, Choices, Flag, useLetterHint, usePickHint, HintButton, HintLine } from '../ui/kit';
 import { Icon } from '../ui/Icon';
 import { useShapes } from '../data/useAtlas';
 import { theName } from '../data/atlas';
@@ -23,6 +23,7 @@ const NOUN: Record<string, string> = {
 /* ------------------------------------------------------------ Name Them All */
 
 export function NameAll({ cfg, data, exit, again }: GameProps) {
+  const s = useSettings();
   const pool = useMemo(() => poolFor(data, cfg), [data, cfg]);
   const world = useMemo(() => (cfg.region ? poolFor(data, { ...cfg, region: undefined }) : pool), [data, cfg, pool]);
   const [found, setFound] = useState<Set<string>>(new Set());
@@ -41,8 +42,13 @@ export function NameAll({ cfg, data, exit, again }: GameProps) {
   }, [done]);
   const secs = Math.floor((now - t0) / 1000);
   const clock = `${Math.floor(secs / 60)}:${String(secs % 60).padStart(2, '0')}`;
-  const scene = useMemo(() => merge(poolScene(pool, data, (it) => (found.has(it.key) ? GOOD : gaveUp ? BAD : undefined), !!cfg.region)), [pool, found, gaveUp, data]);
   const remaining = useMemo(() => pool.filter((p) => !found.has(p.key)), [pool, found]);
+  // A hint first marks one missing place on the map, then spells it out
+  const hint = usePickHint(remaining);
+  const scene = useMemo(
+    () => merge(poolScene(pool, data, (it) => (found.has(it.key) ? GOOD : gaveUp ? BAD : it.name === hint.name ? HI : undefined), !!cfg.region)),
+    [pool, found, gaveUp, data, hint.name],
+  );
 
   const submit = (_it: Item | null, raw: string) => {
     const exact = remaining.filter((p) => matches(raw, p, false));
@@ -98,7 +104,20 @@ export function NameAll({ cfg, data, exit, again }: GameProps) {
         ) : (
           <>
             {last && <div className={'flash ' + (state ?? '')}>{state === 'good' ? <Icon name="check" size={18} /> : null}{last}</div>}
-            <AnswerBox pool={remaining} onSubmit={submit} state={state} placeholder={`Name a ${NOUN[cfg.set]}`} extra={<button className="btn ghost" style={{ padding: '0 14px' }} onClick={() => setGaveUp(true)}>Give up</button>} />
+            <HintLine hint={hint} />
+            <AnswerBox
+              pool={remaining}
+              onSubmit={submit}
+              state={state}
+              hintText={hint.text}
+              placeholder={`Name a ${NOUN[cfg.set]}`}
+              extra={
+                <>
+                  {s.hints && <HintButton hint={hint} />}
+                  <button className="btn ghost" style={{ padding: '0 14px' }} onClick={() => setGaveUp(true)}>Give up</button>
+                </>
+              }
+            />
           </>
         )
       }
@@ -204,11 +223,6 @@ export function FindIt({ cfg, data, exit, again }: GameProps) {
 
 /* ------------------------------------------------------------ shared answer step */
 
-function useHint(name: string) {
-  const [k, setK] = useState(0);
-  useEffect(() => setK(0), [name]);
-  return { k, more: () => setK((x) => Math.min(name.length, x + 1)), text: k ? name.slice(0, k) : undefined };
-}
 
 function distractorsFor(q: Item, pool: Item[], data: Parameters<typeof itemRegion>[0]) {
   const reg = itemRegion(data, q);
@@ -234,7 +248,7 @@ function AnswerStep({
   label: (it: Item) => string;
 }) {
   const s = useSettings();
-  const hint = useHint(label(q));
+  const hint = useLetterHint(label(q));
   const [bad, setBad] = useState<string>('');
   const [state, setState] = useState<'bad' | undefined>();
   const opts = useMemo(() => choiceList(q, distractorsFor(q, pool, data), 4, Math.random), [q]);
@@ -244,6 +258,7 @@ function AnswerStep({
   return (
     <>
       {bad && <div className="flash bad">{bad}</div>}
+      <HintLine hint={hint} />
       <AnswerBox
         pool={answerables}
         state={state}
@@ -258,13 +273,7 @@ function AnswerStep({
           }
           onDone(it.key === q.key || matches(raw, { name: label(q), alt: q.alt }), hint.k > 0, it.name);
         }}
-        extra={
-          s.hints ? (
-            <button className="btn ghost" style={{ width: 56, padding: 0 }} aria-label="Show the next letter" onClick={hint.more}>
-              <Icon name="hint" />
-            </button>
-          ) : undefined
-        }
+        extra={s.hints ? <HintButton hint={hint} /> : undefined}
       />
     </>
   );
