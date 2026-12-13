@@ -3,6 +3,7 @@ import { Rating } from 'ts-fsrs';
 import { GameFrame, Prompt, Feedback, AnswerBox, Choices, Flag } from '../ui/kit';
 import { Icon } from '../ui/Icon';
 import { useShapes } from '../data/useAtlas';
+import { theName } from '../data/atlas';
 import { setDef, type Item } from '../data/sets';
 import { record } from '../store/progress';
 import { useSettings } from '../store/settings';
@@ -289,7 +290,7 @@ export function FlagCall({ cfg, data, exit, again }: GameProps) {
       footer={
         r.result ? (
           <>
-            <Feedback tone={r.result.ok ? 'good' : 'bad'}>{r.result.ok ? <>Yes, <b>{q.name}</b></> : <>This is the flag of <b>{q.name}</b></>}</Feedback>
+            <Feedback tone={r.result.ok ? 'good' : 'bad'}>{r.result.ok ? <>Yes, <b>{q.name}</b></> : <>This is the flag of <b>{theName(q.name)}</b></>}</Feedback>
             <button className="btn block" onClick={r.next}>Next <Icon name="next" /></button>
           </>
         ) : (

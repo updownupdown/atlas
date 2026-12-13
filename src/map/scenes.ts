@@ -26,7 +26,11 @@ export function highlight(it: Item, colour = HI, opts: { label?: boolean; fillAl
     return { pins: [{ at: it.at, color: colour, kind: 'pin', label }] };
   }
   if (it.shape === 'country') {
-    return { countryFill: (id) => (id === it.id ? colour : undefined), labels: label ? [{ at: it.at, text: label }] : undefined };
+    // A country too small to see at world scale also gets a ring, so the eye can find it.
+    const s: Partial<Scene> = { countryFill: (id) => (id === it.id ? colour : undefined) };
+    if (it.size < 80) s.circles = [{ at: it.at, km: 140, color: colour }];
+    if (label) s.labels = [{ at: it.at, text: label }];
+    return s;
   }
   const d: PhysicalDraw =
     it.shape === 'line'

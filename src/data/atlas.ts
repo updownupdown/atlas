@@ -110,3 +110,7 @@ export function loadHiCountries() {
 }
 
 export const flagUrl = (iso2: string) => import.meta.env.BASE_URL + 'flags/' + iso2 + '.svg';
+
+/** Names that read with "the" in a sentence, like "the flag of the Netherlands". */
+const WITH_THE = /^(Netherlands|United States|United Kingdom|United Arab Emirates|Philippines|Bahamas|Gambia|Maldives|Marshall Islands|Solomon Islands|Comoros|Seychelles|Czech Republic|Central African Republic|Dominican Republic|DR Congo|Democratic Republic of the Congo|Republic of the Congo|Vatican City|Cayman Islands|Faroe Islands|Falkland Islands|Cook Islands|British Virgin Islands|United States Virgin Islands|Turks and Caicos Islands|Northern Mariana Islands|Åland Islands|Cocos \(Keeling\) Islands|Pitcairn Islands)$/;
+export const theName = (name: string) => (WITH_THE.test(name) ? 'the ' + name : name);

@@ -282,7 +282,7 @@ function StraightLineRound({ qs, data, exit, again }: { qs: LineQ[]; data: Atlas
         <>
           {r.result && (
             <Feedback tone={r.result.ok ? 'good' : 'bad'}>
-              The line crosses <b>{cur.crossed.map((id) => ids.get(id)?.name).join(', ')}</b>
+              The line crosses <b>{listAnd(cur.crossed.map((id) => ids.get(id)?.name ?? id))}</b>
             </Feedback>
           )}
           {r.result ? (
