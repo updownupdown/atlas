@@ -14,6 +14,9 @@ import type { Geo, LonLat, Shapes } from '../data/atlas';
 import { loadHiCountries } from '../data/atlas';
 import { useShapes } from '../data/useAtlas';
 import { GlobeFrame, prepack } from './globe';
+import { geoEqualEarthRaw } from 'd3-geo';
+import { renderTerrain, terrainReady } from './terrain';
+import { getSettings, useSettings } from '../store/settings';
 
 export type ProjectionKind = 'globe' | 'flat' | 'azimuthal';
 
@@ -50,6 +53,8 @@ export interface Scene {
   markers?: { id: string; at: LonLat; fill: string }[];
   /** rings drawn at a fixed km radius */
   circles?: { at: LonLat; km: number; color: string }[];
+  /** false keeps this map plain even when the terrain look is on */
+  terrain?: boolean;
 }
 
 export interface MapHandle {
@@ -180,18 +185,31 @@ export const MapView = forwardRef<MapHandle, Props>(function MapView(
     const path = geoPath(proj, ctx);
     const globe = kind === 'globe';
     const r = proj.scale();
+    // the terrain picture, drawn on the GPU under the shapes
+    let terr = false;
+    if (sh && sc.terrain !== false && sc.land !== false && getSettings().mapStyle !== 'plain' && terrainReady(schedule)) {
+      const rot = proj.rotate() as [number, number, number];
+      const tcv = renderTerrain({
+        kind,
+        w: s.w,
+        h: s.h,
+        dpr: s.dpr,
+        translate: proj.translate() as [number, number],
+        scale: r,
+        rotate: rot,
+        c0: kind === 'flat' ? (geoEqualEarthRaw(0, (s.center[1] * Math.PI) / 180) as [number, number]) : undefined,
+      });
+      terr = !!tcv;
+      if (tcv && globe) drawAir(ctx, proj, r);
+      if (tcv) ctx.drawImage(tcv, 0, 0, s.w, s.h);
+    }
 
     // sphere
-    if (globe) {
+    if (terr) {
+      // the terrain picture already has the sea
+    } else if (globe) {
       const [cx, cy] = proj.translate();
-      // a thin pale atmosphere around the globe
-      const air = ctx.createRadialGradient(cx, cy, r * 0.97, cx, cy, r * 1.09);
-      air.addColorStop(0, 'rgba(150,195,222,0.45)');
-      air.addColorStop(1, 'rgba(150,195,222,0)');
-      ctx.beginPath();
-      ctx.arc(cx, cy, r * 1.09, 0, Math.PI * 2);
-      ctx.fillStyle = air;
-      ctx.fill();
+      drawAir(ctx, proj, r);
       ctx.save();
       ctx.shadowColor = 'rgba(24,34,46,0.16)';
       ctx.shadowBlur = 28;
@@ -227,7 +245,7 @@ export const MapView = forwardRef<MapHandle, Props>(function MapView(
       } finally { geoMs += performance.now() - tg; }
     };
 
-    if (sc.depth !== false && kind !== 'azimuthal') {
+    if (!terr && sc.depth !== false && kind !== 'azimuthal') {
       const deep = sh.depth.filter((d) => d.properties.id !== 'd200');
       const mid = sh.depth.filter((d) => d.properties.id === 'd200');
       ctx.fillStyle = C.sea;
@@ -299,27 +317,37 @@ export const MapView = forwardRef<MapHandle, Props>(function MapView(
       }
       // a soft pale line along every shore, like a printed map; the land
       // fills cover it everywhere but on the sea side of the coast
-      if (kind !== 'azimuthal') {
+      if (kind !== 'azimuthal' && !terr) {
         ctx.lineJoin = 'round';
         ctx.strokeStyle = C.shore;
         ctx.lineWidth = s.zoom > 3 ? 3.2 : 2.4;
         for (const o of outlines) ctx.stroke(o);
       }
-      for (const [f, p] of groups) {
-        ctx.fillStyle = f;
-        ctx.fill(p);
-      }
-      if (sc.relief) drawRelief(ctx, shapePath, sh);
+      if (terr) {
+        // coloured countries tint the terrain; plain land is left to show it
+        ctx.globalAlpha = 0.58;
+        for (const [f, p] of groups.slice(1)) {
+          ctx.fillStyle = f;
+          ctx.fill(p);
+        }
+        ctx.globalAlpha = 1;
+      } else
+        for (const [f, p] of groups) {
+          ctx.fillStyle = f;
+          ctx.fill(p);
+        }
+      if (sc.relief && !terr) drawRelief(ctx, shapePath, sh);
       ctx.lineJoin = 'round';
       if (sc.borders !== false) {
-        ctx.strokeStyle = C.border;
+        ctx.strokeStyle = terr ? 'rgba(120,100,70,0.55)' : C.border;
         ctx.lineWidth = s.zoom > 3 ? 0.9 : 0.6;
       } else {
         // coastline only
         ctx.strokeStyle = 'rgba(120,140,150,0.35)';
         ctx.lineWidth = 0.6;
       }
-      for (const o of outlines) ctx.stroke(o);
+      // with terrain, the coast is already in the picture
+      if (!terr || sc.borders !== false) for (const o of outlines) ctx.stroke(o);
     }
     drawPhys(physOver);
 
@@ -506,9 +534,10 @@ export const MapView = forwardRef<MapHandle, Props>(function MapView(
   useImperativeHandle(ref, () => ({ flyTo, fitBox, fitPoints, view: () => ({ center: st.current.center, zoom: st.current.zoom }) }));
 
   // redraw on scene or projection change
+  const mapStyle = useSettings().mapStyle;
   useEffect(() => {
     schedule();
-  }, [scene, projection, shapes]);
+  }, [scene, projection, shapes, mapStyle]);
 
   useEffect(() => {
     if (shapes) prepack([...shapes.countries.values(), ...shapes.neutral, ...shapes.depth]);
@@ -829,4 +858,16 @@ function drawPin(ctx: CanvasRenderingContext2D, x: number, y: number, p: Pin) {
     ctx.fillText(p.label, x, ty);
   }
   ctx.restore();
+}
+
+function drawAir(ctx: CanvasRenderingContext2D, proj: GeoProjection, r: number) {
+  const [cx, cy] = proj.translate();
+  // a thin pale atmosphere around the globe
+  const air = ctx.createRadialGradient(cx, cy, r * 0.97, cx, cy, r * 1.09);
+  air.addColorStop(0, 'rgba(150,195,222,0.45)');
+  air.addColorStop(1, 'rgba(150,195,222,0)');
+  ctx.beginPath();
+  ctx.arc(cx, cy, r * 1.09, 0, Math.PI * 2);
+  ctx.fillStyle = air;
+  ctx.fill();
 }

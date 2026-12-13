@@ -79,6 +79,15 @@ function Settings({ onClose }: { onClose: () => void }) {
         <h2>Map</h2>
         <div className="list">
           <div className="li">
+            <div className="grow">
+              <div>Map style</div>
+              <div className="sub">Terrain shows mountains, forests and deserts</div>
+            </div>
+            <div style={{ width: 170 }}>
+              <Seg value={s.mapStyle} onChange={(v) => setSettings({ mapStyle: v })} options={[{ v: 'terrain', label: 'Terrain' }, { v: 'plain', label: 'Plain' }]} label="Map style" />
+            </div>
+          </div>
+          <div className="li">
             <span className="grow">Start on</span>
             <div style={{ width: 170 }}>
               <Seg value={s.view} onChange={(v) => setSettings({ view: v })} options={[{ v: 'globe', label: 'Globe' }, { v: 'flat', label: 'Flat' }]} label="Start on" />
