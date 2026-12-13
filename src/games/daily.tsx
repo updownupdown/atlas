@@ -4,7 +4,7 @@ import { Icon } from '../ui/Icon';
 import { useShapes } from '../data/useAtlas';
 import { loadHiCountries, type AtlasData, type City, type Country, type Geo, type LonLat } from '../data/atlas';
 import { items } from '../data/sets';
-import { seeded, pick, sample, shuffle } from '../lib/rand';
+import { seeded, pick, shuffle } from '../lib/rand';
 import { km, bearing, distShapes, fmtKm, fmtNum } from '../map/geo';
 import { merge, GOOD, HI } from '../map/scenes';
 import type { MapHandle, Pin } from '../map/MapView';
@@ -327,7 +327,13 @@ export function Clues({ cfg, data, exit, again }: GameProps) {
 /* ------------------------------------------------------------ Five Taps */
 
 export function FiveTaps({ cfg, data, exit, again }: GameProps) {
-  const cities = useMemo<City[]>(() => sample(data.cities.filter((c) => c.big), 5, seeded(cfg.daily ? `five:${cfg.daily}` : cfg.seed)), [data, cfg]);
+  const cities = useMemo<City[]>(() => {
+    // Five big cities in five different countries.
+    const seen = new Set<string>();
+    return shuffle(data.cities.filter((c) => c.big), seeded(cfg.daily ? `five:${cfg.daily}` : cfg.seed))
+      .filter((c) => !seen.has(c.country) && !!seen.add(c.country))
+      .slice(0, 5);
+  }, [data, cfg]);
   const { st, save, loaded } = useDaily<{ taps: (LonLat | null)[] }>('five-taps', cfg, { taps: [] });
   const [pin, setPin] = useState<LonLat | null>(null);
   const [show, setShow] = useState(false);
@@ -392,7 +398,7 @@ export function FiveTaps({ cfg, data, exit, again }: GameProps) {
         ) : show && last ? (
           <>
             <Feedback tone={last.s >= 50 ? 'good' : 'bad'} icon="pin"><b>{last.c.name}</b>: {fmtKm(last.d)} off · <b>{last.s}</b> points</Feedback>
-            <button className="btn block" onClick={() => { setShow(false); setPin(null); }}>{i >= 5 ? 'See your score' : <>Next city <Icon name="next" /></>}</button>
+            <button className="btn block" onClick={() => { setShow(false); setPin(null); if (i >= 5) { const m = tapMap.current; if (m) m.flyTo(m.view().center, 1, 700); } }}>{i >= 5 ? 'See your score' : <>Next city <Icon name="next" /></>}</button>
           </>
         ) : (
           <button className="btn block amber" disabled={!pin} onClick={confirm}><Icon name="pin" /> {pin ? 'Drop the pin here' : 'Tap the map to place a pin'}</button>
