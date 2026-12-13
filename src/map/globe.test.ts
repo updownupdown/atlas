@@ -14,7 +14,7 @@ describe('globe painter', () => {
     for (const center of [[0, 0], [10, 25], [-100, 45], [140, -35], [179, 80]] as [number, number][]) {
       const r = 300, cx = 250, cy = 400;
       const proj = geoOrthographic().rotate([-center[0], -center[1]]).translate([cx, cy]).scale(r).clipAngle(90);
-      const gf = new GlobeFrame({ center, r, cx, cy, halfDiag: 2000 });
+      const gf = new GlobeFrame({ center, r, cx, cy, halfDiag: 2000, exact: true });
       const pts: [number, number][] = [];
       // steps under a degree, so no extra points are added along the way
       for (let k = 0; k < 140; k++) pts.push([center[0] - 70 + k * 0.9, Math.max(-80, Math.min(80, center[1] - 20 + (k % 9) * 0.04))]);

@@ -28,6 +28,119 @@ interface Packed {
    * check whether they wrap the whole visible side.
    */
   polys: { r0: number; r1: number; big: GeoJSON.Polygon | null }[];
+  /**
+   * Lighter copies of v and starts for drawing small: each drops the points
+   * that move the outline by less than tol (on the unit sphere). Every ring
+   * is kept, with at least three points.
+   */
+  lods: { tol: number; v: Float64Array; starts: Int32Array }[];
+}
+
+/** tolerances of the lighter copies, finest first (radians on the sphere) */
+const LOD_TOLS = [0.0004, 0.0006, 0.0009, 0.0013, 0.0018, 0.0025, 0.0035, 0.005, 0.007];
+/** largest error allowed on screen, in px */
+const MAX_ERR_PX = 0.45;
+
+/**
+ * How far each point may be left out: the Douglas-Peucker distance at which it
+ * stops mattering, never more than the point that brought it in.
+ */
+function importance(v: Float64Array, s0: number, s1: number, closed: boolean): { imp: Float32Array; size: number } {
+  const n = s1 - s0;
+  const imp = new Float32Array(n);
+  let size = Infinity;
+  if (n <= 3) {
+    imp.fill(Infinity);
+    return { imp, size: closed ? 0 : Infinity };
+  }
+  imp[0] = imp[n - 1] = Infinity;
+  // a closed ring starts and ends at the same point, so anchor it at the
+  // point farthest from the start too
+  const stack: number[] = [];
+  const P = (k: number) => (s0 + k) * 3;
+  if (closed) {
+    let far = 1, fd = -1;
+    const a = P(0);
+    for (let k = 1; k < n - 1; k++) {
+      const q = P(k);
+      const d = Math.hypot(v[q] - v[a], v[q + 1] - v[a + 1], v[q + 2] - v[a + 2]);
+      if (d > fd) {
+        fd = d;
+        far = k;
+      }
+    }
+    imp[far] = Infinity;
+    size = fd;
+    // and a third point, so even the smallest island keeps a shape
+    let third = -1, td = -1;
+    for (let k = 1; k < n - 1; k++) {
+      if (k === far) continue;
+      const d = segDist(v, P(k), a, P(far));
+      if (d > td) {
+        td = d;
+        third = k;
+      }
+    }
+    if (third > 0) imp[third] = Infinity;
+    stack.push(0, far, Infinity, far, n - 1, Infinity);
+  } else stack.push(0, n - 1, Infinity);
+  while (stack.length) {
+    const cap = stack.pop()!, j = stack.pop()!, i = stack.pop()!;
+    if (j - i < 2) continue;
+    let best = -1, bd = -1;
+    const A = P(i), B = P(j);
+    for (let k = i + 1; k < j; k++) {
+      const d = segDist(v, P(k), A, B);
+      if (d > bd) {
+        bd = d;
+        best = k;
+      }
+    }
+    const val = Math.min(bd, cap);
+    if (imp[best] !== Infinity) imp[best] = val;
+    const c = imp[best] === Infinity ? cap : val;
+    stack.push(i, best, c, best, j, c);
+  }
+  return { imp, size };
+}
+
+/** distance from point p to the segment a-b, all on the unit sphere */
+function segDist(v: Float64Array, p: number, a: number, b: number) {
+  const ax = v[a], ay = v[a + 1], az = v[a + 2];
+  const ux = v[b] - ax, uy = v[b + 1] - ay, uz = v[b + 2] - az;
+  const wx = v[p] - ax, wy = v[p + 1] - ay, wz = v[p + 2] - az;
+  const uu = ux * ux + uy * uy + uz * uz;
+  let t = uu > 1e-18 ? (wx * ux + wy * uy + wz * uz) / uu : 0;
+  if (t < 0) t = 0;
+  else if (t > 1) t = 1;
+  return Math.hypot(wx - ux * t, wy - uy * t, wz - uz * t);
+}
+
+function buildLods(v: Float64Array, starts: Int32Array, closed: boolean): Packed['lods'] {
+  const rings = starts.length - 1;
+  const imps: { imp: Float32Array; size: number }[] = [];
+  for (let k = 0; k < rings; k++) imps.push(importance(v, starts[k], starts[k + 1], closed));
+  return LOD_TOLS.map((tol) => {
+    const out: number[] = [];
+    const st = new Int32Array(rings + 1);
+    let n = 0;
+    for (let k = 0; k < rings; k++) {
+      st[k] = n;
+      const { imp, size } = imps[k];
+      // a ring well under a pixel across is left out; small places have their own markers
+      if (size < tol * 2.5) continue;
+      const s0 = starts[k];
+      for (let j = 0; j < imp.length; j++) {
+        if (imp[j] >= tol) {
+          const q = (s0 + j) * 3;
+          out.push(v[q], v[q + 1], v[q + 2]);
+          n++;
+        }
+      }
+    }
+    st[rings] = n;
+    return { tol, v: Float64Array.from(out), starts: st };
+  });
 }
 
 const TURN = geoRotation([17.3, 11.7, 5.9]);
@@ -126,7 +239,7 @@ function pack(g: Geo): Packed | null {
     polys.push({ r0, r1, big: qc < 0.3 ? { type: 'Polygon', coordinates: pg.map((ring) => ring.map((pt) => TURN(pt as [number, number]))) } : null });
     r0 = r1;
   }
-  return { v, starts, closed, cap, capCos, polys };
+  return { v, starts, closed, cap, capCos, polys, lods: buildLods(v, starts, closed) };
 }
 
 function packed(g: Geo) {
@@ -163,6 +276,8 @@ export interface View {
   /** canvas size; points far outside it are pressed onto its edge */
   w?: number;
   h?: number;
+  /** use every point, never the lighter copies (for tests) */
+  exact?: boolean;
 }
 
 const MARGIN = 120;
@@ -208,8 +323,12 @@ export class GlobeFrame {
   add(g: Geo, fill: Path2D | null, line: Path2D | null) {
     const p = packed(g);
     if (!p || !this.visible(g)) return;
-    const { v, starts, closed } = p;
     const { r, cx, cy } = this.view;
+    // the lightest copy whose error stays under a fraction of a pixel
+    let { v, starts } = p;
+    const closed = p.closed;
+    const allow = MAX_ERR_PX / r;
+    if (!this.view.exact) for (const L of p.lods) if (L.tol <= allow) ({ v, starts } = L);
     const W = this.view.w ?? 1e6, H = this.view.h ?? 1e6;
     const x0 = -MARGIN, y0 = -MARGIN, x1 = W + MARGIN, y1 = H + MARGIN;
     const { a, b, sp, cp } = this;

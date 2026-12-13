@@ -34,8 +34,8 @@ const load = (f: string) => {
 
 describe('globe fill', () => {
   const sets = { land: load('world-lo.json'), depth: load('depth.json') };
-  for (const [name, list] of Object.entries(sets)) {
-    it(`fills ${name} like d3 from many sides`, () => {
+  for (const [name, list] of Object.entries(sets)) for (const exact of [true, false]) {
+    it(`fills ${name} like d3 from many sides${exact ? '' : ', drawn light'}`, () => {
       const N = 140;
       const views: [[number, number], number][] = [];
       for (const c of [[0, 0], [-40, 20], [100, 60], [-150, -40], [20, -75], [170, 80], [60, -20], [-80, -55], [135, 5]] as [number, number][]) views.push([c, 60]);
@@ -48,7 +48,7 @@ describe('globe fill', () => {
         const pp = geoPath(proj, want as unknown as CanvasRenderingContext2D);
         for (const g of list) pp(g);
         const got = new Rec();
-        const gf = new GlobeFrame({ center, r, cx, cy, halfDiag: 100, w: N, h: N });
+        const gf = new GlobeFrame({ center, r, cx, cy, halfDiag: 100, w: N, h: N, exact });
         for (const g of list) gf.add(g, got as unknown as Path2D, null);
         let bad = 0, tot = 0;
         for (let y = 0.5; y < N; y += 2)
@@ -57,7 +57,7 @@ describe('globe fill', () => {
             tot++;
             if ((winding(want.subs, x, y) !== 0) !== (winding(got.subs, x, y) !== 0)) bad++;
           }
-        expect(bad / tot, `${name} at ${center}, radius ${r}`).toBeLessThan(0.004);
+        expect(bad / tot, `${name} at ${center}, radius ${r}`).toBeLessThan(exact ? 0.004 : 0.02);
       }
     }, 120000);
   }
