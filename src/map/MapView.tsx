@@ -144,8 +144,9 @@ export const MapView = forwardRef<MapHandle, Props>(function MapView(
     const ms = performance.now() - t0;
     s.lastMs = ms;
     // If moving frames are slow on this device, thin the shapes a little more
-    // the lighter shapes while moving. Most phones never need this.
+    // while moving. Most phones never need this.
     if ((s.dragging || s.moving) && ms > 30) s.slow = Math.min(s.slow + 1, 5);
+    else if ((s.dragging || s.moving) && ms < 14) s.slow = Math.max(s.slow - 1, 0);
     if (perfOverlay && canvas.current) {
       const ctx = canvas.current.getContext('2d')!;
       ctx.font = '600 12px sans-serif';
