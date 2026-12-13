@@ -161,6 +161,22 @@ for f in ne10:
     geoms[cid].append(g)
     popest[cid] = popest.get(cid, 0) + (p['POP_EST'] or 0)
 
+
+def core_bounds(g):
+    """Bounds of a country's main landmass and the land near it, so far-off
+    islands and territories don't zoom maps out to the whole world."""
+    parts = list(g.geoms) if hasattr(g, 'geoms') else [g]
+    if len(parts) == 1:
+        return g.bounds
+    parts.sort(key=lambda q: q.area, reverse=True)
+    big = parts[0]
+    bx = big.bounds
+    reach = max(8.0, (bx[2] - bx[0]) * 0.6, (bx[3] - bx[1]) * 0.6)
+    keep = [q for q in parts if q.area >= big.area * 0.25 or q.distance(big) <= reach]
+    xs = [q.bounds for q in keep]
+    return (min(b[0] for b in xs), min(b[1] for b in xs), max(b[2] for b in xs), max(b[3] for b in xs))
+
+
 countries = []
 cfeats = []
 for cid, gl in geoms.items():
@@ -171,7 +187,7 @@ for cid, gl in geoms.items():
     area = c.get('area') or geo_area_km2(g)
     names = {c['name']['common'], c['name']['official']}
     alt = [s for s in c.get('altSpellings', []) if len(s) > 2 and s not in names]
-    minx, miny, maxx, maxy = g.bounds
+    minx, miny, maxx, maxy = core_bounds(g)
     countries.append({
         'id': cid, 'iso2': c['cca2'].lower(), 'name': c['name']['common'],
         'official': c['name']['official'], 'alt': sorted(set(alt)),
