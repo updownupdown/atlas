@@ -70,7 +70,9 @@ export function PinDrop({ cfg, data, exit, again }: GameProps) {
   return (
     <GameFrame
       title="Pin Drop"
-      meta={<span className="num">{total} pts · {r.i + 1}/{r.total}</span>}
+      float
+      score={<span className="num">{total} pts</span>}
+      meta={<span className="num">{Math.min(r.i + 1, r.total)} / {r.total}</span>}
       progress={r.progress}
       onClose={exit}
       fixed

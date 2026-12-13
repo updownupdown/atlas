@@ -62,7 +62,9 @@ export function AnchorPin({ cfg, data, exit, again }: GameProps) {
   return (
     <GameFrame
       title={`Anchor Pin · ${anchor.name}`}
-      meta={<span className="num">{total} pts</span>}
+      float
+      score={<span className="num">{total} pts</span>}
+      meta={<span className="num">{Math.min(r.i + 1, r.total)} / {r.total}</span>}
       progress={r.progress}
       onClose={exit}
       fixed

@@ -7,19 +7,24 @@ import { touchFirst } from '../lib/viewport';
 export function GameFrame({
   title,
   meta,
+  score,
   progress,
   onClose,
   children,
   footer,
   fixed,
+  float,
 }: {
   title: string;
   meta?: ReactNode;
+  score?: ReactNode;
   progress?: number;
   onClose: () => void;
   children: ReactNode;
   footer?: ReactNode;
   fixed?: boolean;
+  /** the map fills the stage and the prompt and footer float over it */
+  float?: boolean;
 }) {
   const game = useRef<HTMLDivElement>(null);
   const bar = useRef<HTMLDivElement>(null);
@@ -53,18 +58,18 @@ export function GameFrame({
     return () => ro.disconnect();
   }, []);
   return (
-    <div className="game" ref={game}>
+    <div className={'game' + (float ? ' float' : '')} ref={game}>
       <div className="gamebar" ref={bar}>
-        <div className="top">
-          <button className="iconbtn" aria-label="Leave game" onClick={onClose}>
-            <Icon name="close" />
-          </button>
-          <div className="label">
-            <div className="t">{title}</div>
+        <button className="backbtn" aria-label="Leave game" onClick={onClose}>
+          <Icon name="back" />
+        </button>
+        <div className="t">{title}</div>
+        {(meta != null || score != null) && (
+          <div className="stat">
+            {score != null && <div className="score">{score}</div>}
             {meta != null && <div className="meta">{meta}</div>}
           </div>
-          <span className="spacer" aria-hidden="true" />
-        </div>
+        )}
         {progress != null && (
           <div className="progress" role="progressbar" aria-valuenow={Math.round(progress * 100)} aria-valuemin={0} aria-valuemax={100}>
             <span style={{ width: `${Math.min(100, progress * 100)}%` }} />

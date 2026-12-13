@@ -381,7 +381,9 @@ export function FiveTaps({ cfg, data, exit, again }: GameProps) {
   return (
     <GameFrame
       title="Five Taps"
-      meta={<span className="num">{total} pts</span>}
+      float
+      score={<span className="num">{total} pts</span>}
+      meta={<span className="num">{Math.min(show ? i : i + 1, 5)} / 5</span>}
       progress={Math.min(5, i) / 5}
       onClose={exit}
       fixed
@@ -421,7 +423,7 @@ export function FiveTaps({ cfg, data, exit, again }: GameProps) {
           </div>
         </div>
       ) : (
-        <Prompt q={`${cur.name}, ${ids.get(cur.country)?.name}`} hint={`City ${Math.min(show ? i : i + 1, 5)} of 5 · up to 100 points`} />
+        <Prompt q={`${cur.name}, ${ids.get(cur.country)?.name}`} />
       )}
       <GameMap
         ref={tapMap}

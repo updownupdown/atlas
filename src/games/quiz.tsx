@@ -166,7 +166,6 @@ export function FindIt({ cfg, data, exit, again }: GameProps) {
     setHits((h) => new Map(h).set(q.key, ok));
     r.answer({ name: q.name, ok });
     if (!ok) setTimeout(() => map.current?.fitBox(itemBox(q, 900)), 250);
-    else setTimeout(() => advance(), 900);
   };
   const advance = () => {
     setOutside('');
@@ -195,6 +194,7 @@ export function FindIt({ cfg, data, exit, again }: GameProps) {
   return (
     <GameFrame
       title="Find It"
+      float
       meta={<span className="num">{r.i + 1} / {r.total}</span>}
       progress={r.progress}
       onClose={exit}
@@ -205,7 +205,7 @@ export function FindIt({ cfg, data, exit, again }: GameProps) {
             <Feedback tone={r.result.ok ? 'good' : 'bad'}>
               {r.result.ok ? <>That's <b><W hint={hintFor(q.set)}>{q.name}</W></b></> : <><b><W hint={hintFor(q.set)}>{q.name}</W></b> is shown in orange{tapped ? <>. You tapped {tapped.name}</> : null}</>}
             </Feedback>
-            {!r.result.ok && <button className="btn block" onClick={advance}>Next <Icon name="next" /></button>}
+            <button className="btn block" onClick={advance}>Next <Icon name="next" /></button>
           </>
         ) : (
           <>
