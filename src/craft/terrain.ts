@@ -143,9 +143,9 @@ export const LANDFORMS = ['hill', 'saddle', 'ridge', 'valley', 'spur', 'depressi
 export type Landform = (typeof LANDFORMS)[number];
 
 export const LANDFORM_INFO: Record<Landform, { name: string; tip: string }> = {
-  hill: { name: 'Hill top', tip: 'Closed rings that get smaller towards the top.' },
+  hill: { name: 'Hill top', tip: 'Closed, roughly round rings that get smaller towards the top.' },
   saddle: { name: 'Saddle', tip: 'A low dip between two high points. The contours make an hourglass.' },
-  ridge: { name: 'Ridge', tip: 'A long, narrow line of high ground. The rings are stretched out.' },
+  ridge: { name: 'Ridge', tip: 'A long, narrow line of high ground. The contours run alongside it in long U shapes rather than closing.' },
   valley: { name: 'Valley', tip: 'The contours form V shapes that point uphill, towards higher ground.' },
   spur: { name: 'Spur', tip: 'High ground poking out from a hillside. The V or U shapes point downhill.' },
   depression: { name: 'Hollow', tip: 'A closed low spot. Its rings have small ticks pointing down into it.' },
@@ -173,13 +173,14 @@ export function landform(kind: Landform, rand: Rand): Terrain {
       let z = 0;
       switch (kind) {
         case 'hill':
-          z = g(a, b, 0.24, 0.2);
+          z = g(a, b, 0.2, 0.17);
           break;
         case 'saddle':
           z = g(a - 0.24, b, 0.17, 0.2) + g(a + 0.24, b, 0.17, 0.2) + 0.2 * g(a, b, 0.5, 0.12);
           break;
         case 'ridge':
-          z = g(a, b, 0.55, 0.11) * (0.9 + 0.2 * a);
+          // a crest that runs right across the map, falling gently one way
+          z = Math.exp(-((b * b) / (0.12 * 0.12))) * (0.85 + 0.3 * a) + 0.12 * (0.5 - Math.abs(b));
           break;
         case 'valley':
           z = 0.9 * Math.pow(Math.abs(b), 1.2) + 0.55 * (a + 0.5);

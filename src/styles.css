@@ -329,7 +329,7 @@ html.kb .gamebar { padding-top: calc(var(--safe-t) + 6px); padding-bottom: 8px; 
 .topoframe.round .topo3d { right: 50%; transform: translateX(50%); top: auto; bottom: 14px; }
 .terrain3d { width: 100%; height: 100%; touch-action: none; background: linear-gradient(#EAF1F5, #F7F4EE); }
 .terrain3d canvas { display: block; }
-.arrowbtn { position: absolute; width: 44px; height: 44px; margin: -22px 0 0 -22px; border-radius: 50%; border: 0; background: rgba(255, 255, 255, 0.92); color: var(--sea-deep); box-shadow: 0 2px 8px rgba(24, 34, 46, 0.22); display: inline-flex; align-items: center; justify-content: center; transition: transform 0.08s, opacity 0.2s; z-index: 2; }
+.arrowbtn { position: absolute; width: 40px; height: 40px; margin: -20px 0 0 -20px; border-radius: 50%; border: 0; background: rgba(255, 255, 255, 0.88); color: var(--sea-deep); box-shadow: 0 1px 6px rgba(24, 34, 46, 0.2); display: inline-flex; align-items: center; justify-content: center; transition: transform 0.08s, opacity 0.2s; z-index: 2; }
 .arrowbtn:active { transform: scale(0.92); }
 .arrowbtn.good { background: var(--good); color: #fff; }
 .arrowbtn.bad { background: var(--bad); color: #fff; }

@@ -267,11 +267,11 @@ export function Runoff({ cfg, exit, again }: GameProps) {
           lines: r.result ? [{ pts: q.path, color: WATER, width: 3, arrow: true }] : [],
           points: [{ p: q.p, color: WATER }],
         }}
-        extra={(place) => {
+        extra={(place, size) => {
           const [x, y] = place(q.p[0], q.p[1]);
           return Array.from({ length: 8 }, (_, i) => {
             const d = i * 45;
-            const rr = 50;
+            const rr = Math.max(58, Math.min(72, size * 0.15));
             const bx = x + Math.sin((d * Math.PI) / 180) * rr, by = y - Math.cos((d * Math.PI) / 180) * rr;
             let cls = 'arrowbtn';
             if (r.result) cls += d === right ? ' good' : d === picked ? ' bad' : ' gone';
@@ -304,6 +304,8 @@ export function InView({ cfg, exit, again }: GameProps) {
         // clear calls only: a good margin either way
         if (s.clearance > -12 && s.clearance < 6) continue;
         if (s.clearance > 0 !== want) continue;
+        // a hidden B should be hidden by ground well between the two, not a brow right beside one
+        if (!want && (s.where < 0.2 || s.where > 0.8)) continue;
         out.push({ t, a, b, seen: s.clearance > 0, where: s.where, clear: s.clearance });
         break;
       }
@@ -493,7 +495,6 @@ export function TakeBearing({ cfg, exit, again }: GameProps) {
             <button className="iconbtn" aria-label="One degree less" disabled={!!r.result} onClick={() => setVal((val + 359) % 360)}><Icon name="minus" /></button>
             <div className="dialwrap">
               <Dial value={val} onChange={setVal} answer={r.result ? truth : undefined} disabled={!!r.result} />
-              <div className="dial-val num">{val}°</div>
             </div>
             <button className="iconbtn" aria-label="One degree more" disabled={!!r.result} onClick={() => setVal((val + 1) % 360)}><Icon name="plus" /></button>
           </div>
@@ -505,7 +506,7 @@ export function TakeBearing({ cfg, exit, again }: GameProps) {
               <Next last={r.i + 1 >= r.total} onClick={() => { setVal(0); r.next(); }} />
             </>
           ) : (
-            <button className="btn block" onClick={lock}>Lock it in</button>
+            <button className="btn block" onClick={lock}>Lock in <span className="num">{val}°</span></button>
           )}
         </>
       }
@@ -632,10 +633,19 @@ function MercatorWorld({ shapes, a, b }: { shapes: NonNullable<ReturnType<typeof
   return (
     <Measured className="sizebox">
       {(w, h) => {
-        const W = w - 32, H = Math.min(h - 8, W * 0.95);
-        const proj = geoMercator().fitExtent([[0, 0], [W, H]], { type: 'Sphere' } as never);
-        // keep the far north and south off the page
-        proj.scale(W / (2 * Math.PI)).translate([W / 2, H / 2 + (W / (2 * Math.PI)) * 0.25]);
+        const W = w - 32, H = h - 8;
+        // frame the two countries with room around them, so both read clearly
+        const pad = Math.min(W, H) * 0.14;
+        const proj = geoMercator().fitExtent([[pad, pad], [W - pad, H - pad]], { type: 'FeatureCollection', features: [a, b].map((g) => ({ type: 'Feature', geometry: g, properties: {} })) } as never);
+        const k0 = proj.scale();
+        // never zoom so far in that the stretch is hidden: show at least a quarter of the world's width
+        const minK = W / (2 * Math.PI) * 4;
+        if (k0 > minK) {
+          const c = proj.invert!([W / 2, H / 2])!;
+          proj.scale(minK).center([0, 0]).translate([W / 2, H / 2]);
+          const xy = proj(c)!;
+          proj.translate([W - xy[0], H - xy[1]]);
+        }
         const p = geoPath(proj);
         const land = [...shapes.countries.values()].map((g) => p(g as Geo)).join('');
         return (
@@ -695,13 +705,13 @@ const GRID_LINES: Scene['lines'] = [
 ];
 const GRID_LABELS: Scene['labels'] = [
   ...Array.from({ length: 11 }, (_, i) => -150 + i * 30).map((lon) => ({ at: [lon, 0] as LonLat, text: fmtLon(lon), color: '#4A5563', size: 14 })),
-  ...[-60, -30, 30, 60].flatMap((lat) => [-150, -30, 90].map((lon) => ({ at: [lon + 14, lat + 3] as LonLat, text: fmtLat(lat), color: '#4A5563', size: 14 }))),
+  ...[-60, -30, 30, 60].flatMap((lat) => Array.from({ length: 12 }, (_, i) => -165 + i * 30).map((lon) => ({ at: [lon, lat + 3] as LonLat, text: fmtLat(lat), color: '#4A5563', size: 14 }))),
 ];
 
 export function Coordinates({ cfg, data, exit, again }: GameProps) {
   const [qs] = useState(() => {
     const rand = seeded(cfg.seed);
-    const pool = shuffle(data.cities.filter((c) => c.big || c.capital), rand);
+    const pool = shuffle(data.cities.filter((c) => c.capital || c.pop >= 3e6), rand);
     return pool.slice(0, cfg.n).map((c, i) => {
       const at: LonLat = [Math.round(c.at[0]), Math.round(c.at[1])];
       const kind: 'place' | 'read' = i % 2 ? 'read' : 'place';
@@ -727,9 +737,11 @@ export function Coordinates({ cfg, data, exit, again }: GameProps) {
     return {
       land: true,
       borders: true,
+      depth: false,
       graticule: true,
       lines: [...GRID_LINES!, ...(mine && r.result ? [{ coords: [mine, q.at], color: INK, width: 1.5, dash: [5, 4] }] : [])],
-      labels: GRID_LABELS,
+      // keep grid labels clear of the dot and its name
+      labels: GRID_LABELS!.filter((l) => Math.abs(l.at[0] - q.at[0]) > 9 || Math.abs(l.at[1] - q.at[1]) > 7),
       pins,
     };
   }, [q, mine, r.result]);
@@ -794,8 +806,8 @@ export function Coordinates({ cfg, data, exit, again }: GameProps) {
         ref={map}
         scene={scene}
         projection="flat"
-        center={q.kind === 'read' ? q.at : [0, 15]}
-        zoom={q.kind === 'read' ? 1.6 : 1.2}
+        center={q.kind === 'read' ? [q.at[0] + 12, q.at[1] - 6] : [0, 20]}
+        zoom={q.kind === 'read' ? 2.6 : 2.1}
         overlay={placing ? <Crosshair /> : undefined}
         label={placing ? 'Flat world map with latitude and longitude lines. Move the map so the crosshair sits on the place.' : 'Flat world map with latitude and longitude lines'}
       />
