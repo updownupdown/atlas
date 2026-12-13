@@ -26,6 +26,7 @@ export function NameAll({ cfg, data, exit, again }: GameProps) {
   const [state, setState] = useState<'good' | 'bad' | undefined>();
   const [last, setLast] = useState<string>('');
   const [gaveUp, setGaveUp] = useState(false);
+  const [showList, setShowList] = useState(false);
   const [t0] = useState(Date.now());
   const [now, setNow] = useState(Date.now());
   const map = useRef<MapHandle>(null);
@@ -62,7 +63,7 @@ export function NameAll({ cfg, data, exit, again }: GameProps) {
     setTimeout(() => setState(undefined), 600);
   };
 
-  if (done && gaveUp) {
+  if (done && gaveUp && showList) {
     const results: Result[] = pool.map((p) => ({ name: p.name, ok: found.has(p.key) })).sort((a, b) => Number(b.ok) - Number(a.ok));
     return <Summary title="Name Them All" results={results} exit={exit} again={again} score={{ value: `${found.size} of ${pool.length}`, label: `Named in ${clock}` }} />;
   }
@@ -75,7 +76,15 @@ export function NameAll({ cfg, data, exit, again }: GameProps) {
       onClose={exit}
       fixed
       footer={
-        done ? (
+        done && gaveUp ? (
+          <>
+            <Feedback tone="info">You named <b>{found.size} of {pool.length}</b>. The ones you missed are in red</Feedback>
+            <div className="row">
+              <button className="btn ghost" onClick={() => setShowList(true)}>See the list</button>
+              <button className="btn" onClick={again}><Icon name="refresh" /> Play again</button>
+            </div>
+          </>
+        ) : done ? (
           <>
             <Feedback tone="good" icon="trophy">All {pool.length} named in <b>{clock}</b></Feedback>
             <div className="row">
