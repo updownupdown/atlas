@@ -134,7 +134,7 @@ export function PinDrop({ cfg, data, exit, again }: GameProps) {
 
 const TRACE = ['#1F5F8B', '#D9732B', '#2B7A86', '#8A4FA0'];
 
-function neighboursOf(q: Item, pool: Item[], n: number, rand: Rand) {
+export function neighboursOf(q: Item, pool: Item[], n: number, rand: Rand) {
   const others = pool.filter((p) => p.key !== q.key).map((p) => ({ p, d: km(p.at, q.at) }));
   others.sort((a, b) => a.d - b.d);
   // mostly nearby features, with a little variety

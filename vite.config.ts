@@ -31,6 +31,14 @@ export default defineConfig({
         globPatterns: ['**/*.{js,css,html,json,svg,png,webp,woff2}'],
         maximumFileSizeToCacheInBytes: 4 * 1024 * 1024,
         cleanupOutdatedCaches: true,
+        // close-up terrain tiles: keep the places already looked at for offline use
+        runtimeCaching: [
+          {
+            urlPattern: /^https:\/\/s3\.amazonaws\.com\/elevation-tiles-prod\/terrarium\//,
+            handler: 'CacheFirst',
+            options: { cacheName: 'terrain-tiles', expiration: { maxEntries: 600, maxAgeSeconds: 60 * 60 * 24 * 60 }, cacheableResponse: { statuses: [0, 200] } },
+          },
+        ],
       },
     }),
   ],

@@ -9,6 +9,7 @@ import { NameAll, FindIt, FlagCall, CapitalCall } from '../games/quiz';
 import { PinDrop, TracePick, BareEarth, ShapeUp } from '../games/mapgames';
 import { AnchorPin, FurtherNorth, StraightLine, BorderRun, NeighbourRing, Joins, LineUp } from '../games/relations';
 import { Bearing, Warmer, Clues, FiveTaps } from '../games/daily';
+import { ZoomOut } from '../games/zoom';
 import { CrossSection, LayOfTheLand, Runoff, InView, PaceIt, TakeBearing, TrueSize, Coordinates } from '../craft/games';
 import { GameFrame, Loading } from '../ui/kit';
 import { usePack } from '../data/packs';
@@ -23,6 +24,7 @@ const COMPONENTS: Record<string, ComponentType<GameProps>> = {
   'trace-pick': TracePick,
   'bare-earth': BareEarth,
   'shape-up': ShapeUp,
+  'zoom-out': ZoomOut,
   'anchor-pin': AnchorPin,
   'further-north': FurtherNorth,
   'straight-line': StraightLine,

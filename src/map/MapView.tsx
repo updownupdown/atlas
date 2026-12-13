@@ -16,6 +16,7 @@ import { useShapes } from '../data/useAtlas';
 import { GlobeFrame, prepack } from './globe';
 import { geoEqualEarthRaw } from 'd3-geo';
 import { renderTerrain, terrainReady } from './terrain';
+import { areaFor, onDetail, wantDetail } from './terrainDetail';
 import { getSettings, useSettings } from '../store/settings';
 
 export type ProjectionKind = 'globe' | 'flat' | 'azimuthal';
@@ -217,6 +218,17 @@ export const MapView = forwardRef<MapHandle, Props>(function MapView(
         c0: kind === 'flat' ? (geoEqualEarthRaw(0, (s.center[1] * Math.PI) / 180) as [number, number]) : undefined,
       });
       terr = !!tcv;
+      // ask for close-up relief for what's on screen (fetched once the map settles)
+      if (tcv && s.w * s.h > 200 * 200) {
+        const pts: LonLat[] = [];
+        for (let i = 0; i <= 4; i++)
+          for (let j = 0; j <= 4; j++) {
+            const q = proj.invert?.([(s.w * i) / 4, (s.h * j) / 4]);
+            if (q && isFinite(q[0]) && isFinite(q[1])) pts.push(q as LonLat);
+          }
+        const pxKm = kind === 'flat' ? (r * 1.16) / 6371 : r / 6371;
+        wantDetail(areaFor(s.center, pts, pxKm));
+      }
       if (tcv && globe) drawAir(ctx, proj, r);
       if (tcv) ctx.drawImage(tcv, 0, 0, s.w, s.h);
     }
@@ -635,6 +647,14 @@ export const MapView = forwardRef<MapHandle, Props>(function MapView(
   useEffect(() => {
     schedule();
   }, [scene, projection, shapes, mapStyle]);
+
+  // redraw when close-up relief arrives
+  useEffect(() => {
+    const off = onDetail(schedule);
+    return () => {
+      off();
+    };
+  }, []);
 
   useEffect(() => {
     if (shapes) prepack([...shapes.countries.values(), ...shapes.neutral, ...shapes.depth]);

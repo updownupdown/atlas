@@ -9,8 +9,7 @@ const VERT = `#version 300 es
 in vec2 p;
 void main(){ gl_Position = vec4(p, 0.0, 1.0); }`;
 
-const FRAG = `#version 300 es
-precision highp float;
+const FRAG = `precision highp float;
 uniform sampler2D tex;
 uniform vec2 res;      // device pixels
 uniform float dpr;
@@ -19,10 +18,29 @@ uniform vec2 tr;       // translate (css px)
 uniform float k;       // scale
 uniform vec3 rot;      // d3 rotate, radians
 uniform vec2 c0;       // equal earth: raw coords of the centre
+uniform sampler2D dtex; // close-up elevation: r detail, g blurred to the world picture's scale
+uniform float dOn;
+uniform float dN;      // tiles round the world at this zoom
+uniform vec2 dOrg;     // first tile x, y
+uniform vec2 dSize;    // texels
+uniform float dEx;     // relief exaggeration for the detail
+uniform float dCs;     // detail texels per world picture texel
 out vec4 o;
 const float PI = 3.141592653589793;
 const float A1 = 1.340264, A2 = -0.081106, A3 = 0.000893, A4 = 0.003796;
 const float M = 0.8660254037844386;
+vec3 ramp(float e){
+  float xs[9] = float[9](-50.0,150.0,500.0,1000.0,1800.0,3000.0,4600.0,5800.0,7000.0);
+  vec3 cs[9] = vec3[9](vec3(196,224,190),vec3(201,228,196),vec3(214,230,200),vec3(228,229,204),vec3(232,224,206),vec3(224,215,200),vec3(226,219,208),vec3(238,235,230),vec3(250,250,250));
+  if (e <= xs[0]) return cs[0] / 255.0;
+  for (int i = 1; i < 9; i++) if (e <= xs[i]) return mix(cs[i-1], cs[i], (e - xs[i-1]) / (xs[i] - xs[i-1])) / 255.0;
+  return cs[8] / 255.0;
+}
+float shadeK(float gx, float gy){
+  float s = clamp((0.5*gx + 0.5*gy + 0.7071) / sqrt(gx*gx + gy*gy + 1.0), 0.0, 1.2);
+  return clamp(0.55 + 0.45 * s / 0.7071, 0.55, 1.12);
+}
+float elevAt(vec2 uv, float fb){ float e = textureLod(dtex, uv, 0.0).r; return e < -20000.0 ? fb : e; }
 void main(){
   float sx = gl_FragCoord.x / dpr;
   float sy = (res.y - gl_FragCoord.y) / dpr;
@@ -73,7 +91,37 @@ void main(){
   bool use2 = abs(dx2.x) + abs(dy2.x) < abs(dx1.x) + abs(dy1.x);
   vec4 c = use2 ? textureGrad(tex, vec2(u2 < 0.0 ? u2 + 1.0 : u2, t), dx2, dy2)
                 : textureGrad(tex, vec2(u1, t), dx1, dy1);
-  o = vec4(c.rgb * a, a);
+  vec3 col = c.rgb;
+#ifdef DETAIL
+  if (dOn > 0.5) {
+    float latc = clamp(lat, -1.4835, 1.4835);
+    vec2 tc = vec2(mod(fract(u) * dN - dOrg.x, dN) * 256.0,
+                   ((1.0 - log(tan(PI * 0.25 + latc * 0.5)) / PI) * 0.5 * dN - dOrg.y) * 256.0);
+    float fw = max(fwidth(tc.x), fwidth(tc.y));
+    float edge = min(min(tc.x, dSize.x - tc.x), min(tc.y, dSize.y - tc.y));
+    float wb = smoothstep(10.0/255.0, 24.0/255.0, c.b - c.r);
+    // only on land, only where the detail is finer than the screen can show from the world picture
+    float f = (1.0 - smoothstep(1.5, 3.0, fw)) * (1.0 - wb) * clamp((edge - 2.0) / 48.0, 0.0, 1.0);
+    if (f > 0.0) {
+      vec2 px = 1.0 / dSize;
+      vec2 uv = tc * px;
+      vec2 e0 = textureLod(dtex, uv, 0.0).rg;
+      if (e0.r > -20000.0) {
+        float m = 40075000.0 * cos(lat) / (256.0 * dN);
+        float gx = (elevAt(uv + vec2(px.x, 0.0), e0.r) - elevAt(uv - vec2(px.x, 0.0), e0.r)) / (2.0 * m) * dEx;
+        float gy = (elevAt(uv + vec2(0.0, px.y), e0.r) - elevAt(uv - vec2(0.0, px.y), e0.r)) / (2.0 * m) * dEx;
+        float kd = shadeK(gx, gy);
+        vec2 q = px * dCs;
+        float cx = (textureLod(dtex, uv + vec2(q.x, 0.0), 0.0).g - textureLod(dtex, uv - vec2(q.x, 0.0), 0.0).g) / (2.0 * dCs * m) * 12.0;
+        float cy = (textureLod(dtex, uv + vec2(0.0, q.y), 0.0).g - textureLod(dtex, uv - vec2(0.0, q.y), 0.0).g) / (2.0 * dCs * m) * 12.0;
+        float kc = shadeK(cx, cy);
+        vec3 nc = c.rgb * clamp(ramp(max(e0.r, 0.0)) / ramp(max(e0.g, 0.0)), 0.85, 1.2) * clamp(kd / kc, 0.6, 1.6);
+        col = mix(c.rgb, clamp(nc, 0.0, 1.0), f);
+      }
+    }
+  }
+#endif
+  o = vec4(col * a, a);
 }`;
 
 export interface TerrainView {
@@ -89,9 +137,13 @@ export interface TerrainView {
   c0?: [number, number];
 }
 
+import { currentDetail, detailVersion } from './terrainDetail';
+
 const URL_ = `${import.meta.env.BASE_URL}data/terrain-4096.webp`;
 
 let gl: WebGL2RenderingContext | null = null;
+let dtex: WebGLTexture | null = null;
+let dVer = -1;
 let cv: HTMLCanvasElement | null = null;
 let prog: WebGLProgram | null = null;
 let ready = false;
@@ -112,11 +164,20 @@ function init(): boolean {
       if (!gl!.getShaderParameter(s, gl!.COMPILE_STATUS)) throw new Error(gl!.getShaderInfoLog(s) || 'shader');
       return s;
     };
-    prog = gl.createProgram()!;
-    gl.attachShader(prog, sh(gl.VERTEX_SHADER, VERT));
-    gl.attachShader(prog, sh(gl.FRAGMENT_SHADER, FRAG));
-    gl.linkProgram(prog);
-    if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) throw new Error('link');
+    // with close-up relief if this device's GPU takes it, plain otherwise
+    const build = (detail: boolean) => {
+      const pr = gl!.createProgram()!;
+      gl!.attachShader(pr, sh(gl!.VERTEX_SHADER, VERT));
+      gl!.attachShader(pr, sh(gl!.FRAGMENT_SHADER, `#version 300 es\n${detail ? '#define DETAIL 1\n' : ''}${FRAG}`));
+      gl!.linkProgram(pr);
+      if (!gl!.getProgramParameter(pr, gl!.LINK_STATUS)) throw new Error('link');
+      return pr;
+    };
+    try {
+      prog = build(true);
+    } catch {
+      prog = build(false);
+    }
     gl.useProgram(prog);
     const buf = gl.createBuffer();
     gl.bindBuffer(gl.ARRAY_BUFFER, buf);
@@ -197,6 +258,36 @@ export function renderTerrain(v: TerrainView): HTMLCanvasElement | null {
   gl.uniform3f(u('rot'), v.rotate[0] * R, v.rotate[1] * R, v.rotate[2] * R);
   gl.uniform2f(u('c0'), v.c0?.[0] ?? 0, v.c0?.[1] ?? 0);
   gl.uniform1i(u('tex'), 0);
+  // close-up relief, when this view has it
+  const d = currentDetail();
+  if (d && detailVersion() !== dVer) {
+    dVer = detailVersion();
+    if (!dtex) dtex = gl.createTexture();
+    gl.activeTexture(gl.TEXTURE1);
+    gl.bindTexture(gl.TEXTURE_2D, dtex);
+    gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RG16F, d.w, d.h, 0, gl.RG, gl.FLOAT, d.rg);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    gl.activeTexture(gl.TEXTURE0);
+  }
+  const on = !!d && !!dtex;
+  gl.uniform1f(u('dOn'), on ? 1 : 0);
+  if (on && d) {
+    gl.activeTexture(gl.TEXTURE1);
+    gl.bindTexture(gl.TEXTURE_2D, dtex);
+    gl.activeTexture(gl.TEXTURE0);
+    gl.uniform1i(u('dtex'), 1);
+    gl.uniform1f(u('dN'), 1 << d.z);
+    gl.uniform2f(u('dOrg'), d.x0, d.y0);
+    gl.uniform2f(u('dSize'), d.w, d.h);
+    gl.uniform1f(u('dEx'), Math.max(1.2, 12 * Math.pow(2, -(d.z - 4) * 0.6)));
+    gl.uniform1f(u('dCs'), d.coarse);
+  } else {
+    gl.uniform1i(u('dtex'), 1);
+  }
   gl.drawArrays(gl.TRIANGLES, 0, 3);
   return cv;
 }
