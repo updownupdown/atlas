@@ -10,7 +10,7 @@ import { seeded, choiceList } from '../lib/rand';
 import { matches } from '../data/match';
 import { merge, highlight, GOOD, BAD, HI } from '../map/scenes';
 import type { MapHandle } from '../map/MapView';
-import { GameMap, itemBox, poolScene, resolveTap, unionBox } from './mapkit';
+import { GameMap, itemBox, poolScene, resolveTap, unionBox, REGION_BOX } from './mapkit';
 import { poolFor, roundItems, useRound, Summary, itemRegion, type GameProps, type Result } from './common';
 
 const NOUN: Record<string, string> = {
@@ -36,7 +36,7 @@ export function NameAll({ cfg, data, exit, again }: GameProps) {
   }, [done]);
   const secs = Math.floor((now - t0) / 1000);
   const clock = `${Math.floor(secs / 60)}:${String(secs % 60).padStart(2, '0')}`;
-  const scene = useMemo(() => merge(poolScene(pool, data, (it) => (found.has(it.key) ? GOOD : gaveUp ? BAD : undefined))), [pool, found, gaveUp, data]);
+  const scene = useMemo(() => merge(poolScene(pool, data, (it) => (found.has(it.key) ? GOOD : gaveUp ? BAD : undefined), !!cfg.region)), [pool, found, gaveUp, data]);
   const remaining = useMemo(() => pool.filter((p) => !found.has(p.key)), [pool, found]);
 
   const submit = (_it: Item | null, raw: string) => {
@@ -86,7 +86,7 @@ export function NameAll({ cfg, data, exit, again }: GameProps) {
         )
       }
     >
-      <GameMap ref={map} scene={scene} box={unionBox(pool)} label="Map of the places you have named" />
+      <GameMap ref={map} scene={scene} box={cfg.region ? REGION_BOX[cfg.region] ?? unionBox(pool) : unionBox(pool)} label="Map of the places you have named" />
     </GameFrame>
   );
 }
@@ -102,13 +102,19 @@ export function FindIt({ cfg, data, exit, again }: GameProps) {
   const [tries, setTries] = useState(0);
   const [hits, setHits] = useState<Map<string, boolean>>(new Map());
   const map = useRef<MapHandle>(null);
-  const box = useMemo(() => (cfg.region ? unionBox(pool) : null), [pool, cfg.region]);
+  const box = useMemo(() => (cfg.region ? REGION_BOX[cfg.region] ?? unionBox(pool) : null), [pool, cfg.region]);
+  const [outside, setOutside] = useState('');
 
   const scene = useMemo(() => {
-    const base = poolScene(pool, data, (it) => {
-      const h = hits.get(it.key);
-      return h === undefined ? undefined : h ? '#86C5B6' : '#F2C46D';
-    });
+    const base = poolScene(
+      pool,
+      data,
+      (it) => {
+        const h = hits.get(it.key);
+        return h === undefined ? undefined : h ? '#86C5B6' : '#F2C46D';
+      },
+      !!cfg.region,
+    );
     const parts = [base];
     if (r.result && r.q) {
       parts.push(highlight(r.q, r.result.ok ? GOOD : HI, { label: true }));
@@ -127,6 +133,7 @@ export function FindIt({ cfg, data, exit, again }: GameProps) {
     else setTimeout(() => advance(), 900);
   };
   const advance = () => {
+    setOutside('');
     setTapped(null);
     setTries(0);
     r.next();
@@ -134,7 +141,12 @@ export function FindIt({ cfg, data, exit, again }: GameProps) {
   const onTap = (p: [number, number], hit: string | undefined) => {
     if (r.result) return;
     const { it } = resolveTap(p, hit, pool, shapes, map.current?.view().zoom ?? 1);
-    if (!it) return;
+    if (!it) {
+      const name = hit ? data.countries.find((c) => c.id === hit)?.name : undefined;
+      setOutside(name ? `${name} isn't part of this round` : 'Nothing to find there. Try zooming in');
+      return;
+    }
+    setOutside('');
     if (it.key === q.key) finish(true, tries === 0 ? Rating.Good : Rating.Hard);
     else {
       setTapped(it);
@@ -161,7 +173,7 @@ export function FindIt({ cfg, data, exit, again }: GameProps) {
           </>
         ) : (
           <>
-            {tapped && <Feedback tone="bad">That's {tapped.name}. One more try</Feedback>}
+            {tapped ? <Feedback tone="bad">That's {tapped.name}. One more try</Feedback> : outside ? <Feedback tone="info">{outside}</Feedback> : null}
             <button className="btn ghost block" onClick={() => finish(false)}>Show me</button>
           </>
         )

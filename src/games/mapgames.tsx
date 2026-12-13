@@ -13,7 +13,7 @@ import { seeded, choiceList, shuffle, type Rand } from '../lib/rand';
 import { km, nearest, fmtKm } from '../map/geo';
 import { merge, highlight, GOOD, BAD, HI, alpha } from '../map/scenes';
 import type { MapHandle } from '../map/MapView';
-import { GameMap, itemBox, pointGeo, unionBox } from './mapkit';
+import { GameMap, itemBox, pointGeo, unionBox, REGION_BOX } from './mapkit';
 import { poolFor, roundItems, useRound, Summary, type GameProps, type Result } from './common';
 
 /* ------------------------------------------------------------ Pin Drop */
@@ -32,7 +32,7 @@ export function PinDrop({ cfg, data, exit, again }: GameProps) {
   const map = useRef<MapHandle>(null);
   const q = r.q;
   const tol = q ? levelKm(q.key) : 500;
-  const box = useMemo(() => (cfg.region ? unionBox(poolFor(data, cfg)) : null), [data, cfg]);
+  const box = useMemo(() => (cfg.region ? REGION_BOX[cfg.region] ?? unionBox(poolFor(data, cfg)) : null), [data, cfg]);
   const scene = useMemo(() => {
     const parts = [{ borders: q?.set !== 'seas' && q?.set !== 'straits' && q?.set !== 'lakes' }];
     if (pin) parts.push({ pins: [{ at: pin, color: r.result ? (r.result.ok ? GOOD : BAD) : HI, kind: 'pin' as const }] } as never);

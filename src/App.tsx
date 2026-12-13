@@ -35,6 +35,7 @@ export function App() {
   else if (top === 'craft') body = <Craft />;
   else if (top === 'settings') body = <Settings />;
   else if (top === 'setup') body = <Setup id={path[1]} />;
+  else if (top === 'game') body = null;
   else body = <AtlasHome />;
 
   return (

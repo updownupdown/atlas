@@ -75,7 +75,7 @@ export function layerScene(data: AtlasData, set: SetKey, territories: boolean): 
       },
       markers: data.countries
         .filter((c) => c.size < 75 && m.has(c.id))
-        .map((c) => ({ id: c.id, at: c.at, fill: M_HEX[m.get(c.id)!] })),
+        .map((c) => ({ id: c.id, at: c.at, fill: m.get(c.id) === 'unseen' ? '#FFFFFF' : M_HEX[m.get(c.id)!] })),
       pins: set === 'capitals' ? list.filter((it) => m.get(it.id) !== 'unseen').map((it): Pin => ({ at: it.at, kind: 'dot', color: '#18222E' })) : undefined,
     };
   }

@@ -46,6 +46,14 @@ export const GameMap = forwardRef<
   );
 });
 
+export const REGION_BOX: Record<string, [number, number, number, number]> = {
+  Europe: [-24, 35, 42, 70],
+  Africa: [-18, -35, 52, 37],
+  Americas: [-168, -55, -35, 72],
+  Asia: [26, -10, 146, 55],
+  Oceania: [112, -47, 182, 2],
+};
+
 export function unionBox(list: { bbox?: [number, number, number, number]; at: LonLat }[]): [number, number, number, number] | null {
   if (!list.length) return null;
   let x0 = 180, y0 = 90, x1 = -180, y1 = -90;
@@ -104,7 +112,7 @@ export function resolveTap(p: LonLat, hit: string | undefined, pool: Item[], sha
 }
 
 /** Faint outlines of every item, so the player can see what can be tapped. */
-export function poolScene(pool: Item[], data: AtlasData, colourOf: (it: Item) => string | undefined): Partial<Scene> {
+export function poolScene(pool: Item[], data: AtlasData, colourOf: (it: Item) => string | undefined, scoped = false): Partial<Scene> {
   const s0 = pool[0];
   if (!s0) return {};
   if (s0.shape === 'country' && s0.set !== 'capitals') {
@@ -113,7 +121,7 @@ export function poolScene(pool: Item[], data: AtlasData, colourOf: (it: Item) =>
       borders: true,
       countryFill: (id) => {
         const it = m.get(id);
-        return it ? colourOf(it) : undefined;
+        return it ? colourOf(it) : scoped ? '#ECE7DC' : undefined;
       },
       markers: data.countries.filter((c) => c.size < 75 && m.has(c.id)).map((c) => ({ id: c.id, at: c.at, fill: colourOf(m.get(c.id)!) ?? '#FBFAF6' })),
     };

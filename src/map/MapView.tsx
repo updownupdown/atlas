@@ -100,6 +100,7 @@ export const MapView = forwardRef<MapHandle, Props>(function MapView(
     zoom,
     w: 0,
     h: 0,
+    base: 0,
     dpr: 1,
     dragging: false,
     hi: null as Map<string, Geo> | null,
@@ -113,7 +114,9 @@ export const MapView = forwardRef<MapHandle, Props>(function MapView(
   const makeProj = (): GeoProjection => {
     const s = st.current;
     const kind = props.current.projection;
-    const base = Math.min(s.w, s.h) / 2;
+    // the base size only follows width changes, so a footer growing or
+    // shrinking under the map does not make the globe jump in size
+    const base = s.base || Math.min(s.w, s.h) / 2;
     if (kind === 'flat') {
       const p = geoEqualEarth().rotate([-s.center[0], 0]).center([0, s.center[1]]).translate([s.w / 2, s.h / 2]);
       p.scale((s.w / 5.5) * s.zoom);
@@ -291,10 +294,10 @@ export const MapView = forwardRef<MapHandle, Props>(function MapView(
       const xy = proj(m.at);
       if (!xy) continue;
       ctx.beginPath();
-      ctx.arc(xy[0], xy[1], Math.min(7, 3 + s.zoom), 0, Math.PI * 2);
+      ctx.arc(xy[0], xy[1], Math.min(7, 2.2 + s.zoom * 1.3), 0, Math.PI * 2);
       ctx.fillStyle = m.fill;
       ctx.fill();
-      ctx.strokeStyle = 'rgba(24,34,46,0.35)';
+      ctx.strokeStyle = 'rgba(24,34,46,0.22)';
       ctx.lineWidth = 1;
       ctx.stroke();
     }
@@ -396,6 +399,7 @@ export const MapView = forwardRef<MapHandle, Props>(function MapView(
     const ro = new ResizeObserver(() => {
       const s = st.current;
       const r = el.getBoundingClientRect();
+      if (!s.base || Math.abs(r.width - s.w) > 1 || r.height > s.h + 80) s.base = Math.min(r.width, r.height) / 2;
       s.w = r.width;
       s.h = r.height;
       s.dpr = Math.min(2, window.devicePixelRatio || 1);
@@ -520,7 +524,7 @@ export const MapView = forwardRef<MapHandle, Props>(function MapView(
       if (!sh) return;
       const h = props.current.hit;
       // small markers first
-      let best: string | undefined, bd = 22;
+      let best: string | undefined, bd = 13;
       for (const m of props.current.scene.markers ?? []) {
         const xy = proj(m.at);
         if (!xy) continue;
