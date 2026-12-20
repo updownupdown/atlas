@@ -8,12 +8,16 @@ import { Icon, type IconName } from '../ui/Icon';
 import { Loading, MasteryBar, Modal } from '../ui/kit';
 import { go, back } from '../lib/router';
 import { gameDef } from '../games/registry';
-import type { Item } from '../data/sets';
+import { fold } from '../data/match';
+import type { Item, SetKey } from '../data/sets';
+
+const ZOOM_SETS: SetKey[] = ['countries', 'capitals', 'cities', 'peaks', 'lakes', 'islands'];
 
 /** Which games can play a pack set, by the kind of place in it. */
 function gamesFor(s: Pick<PackSetMeta, 'base'>, items: Item[]) {
   const shape = items[0]?.shape;
   const ids = ['find-it', 'pin-drop', 'name-all'];
+  if (ZOOM_SETS.includes(s.base)) ids.push('zoom-out');
   if (shape === 'line' || (shape === 'area' && s.base !== 'provinces')) ids.push('trace-pick');
   if (s.base === 'provinces' || s.base === 'countries') ids.push('shape-up');
   return ids.map((id) => gameDef(id)!).filter(Boolean);
@@ -140,7 +144,7 @@ function PackHead({ meta }: { meta?: PackMeta }) {
 export function PackList({ filter }: { filter: string }) {
   const index = usePackIndex();
   if (!index) return null;
-  const shown = index.filter((p) => !filter || (p.name + ' ' + (PACK_BLURB[p.id] ?? '')).toLowerCase().includes(filter));
+  const shown = index.filter((p) => !filter || fold(p.name + ' ' + (PACK_BLURB[p.id] ?? '')).includes(filter));
   if (!shown.length) return null;
   const groups = [
     { key: 'country', label: 'Country packs' },

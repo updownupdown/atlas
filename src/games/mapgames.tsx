@@ -60,6 +60,9 @@ export function PinDrop({ cfg, data, exit, again }: GameProps) {
     return merge(...(parts as object[]));
   }, [pin, near, r.result, q, tol, aimId, water]);
 
+  const fitTimer = useRef(0);
+  useEffect(() => () => clearTimeout(fitTimer.current), []);
+
   if (r.done)
     return <Summary title="Pin Drop" results={r.results} exit={exit} again={again} score={{ value: `${total} points`, label: `out of ${r.total * 100}` }} />;
   const it = q!;
@@ -76,9 +79,11 @@ export function PinDrop({ cfg, data, exit, again }: GameProps) {
     setTotal((t) => t + score);
     record(it.key, ok, hinted && ok ? Rating.Hard : grade);
     r.answer({ name: it.name, ok, detail: res.d === 0 ? 'inside' : fmtKm(res.d), score });
-    if (!ok) setTimeout(() => map.current?.fitPoints(pin, res.at), 200);
+    clearTimeout(fitTimer.current);
+    if (!ok) fitTimer.current = window.setTimeout(() => map.current?.fitPoints(pin, res.at), 200);
   };
   const next = () => {
+    clearTimeout(fitTimer.current);
     setPin(null);
     setNear(null);
     setHinted(false);
@@ -86,6 +91,7 @@ export function PinDrop({ cfg, data, exit, again }: GameProps) {
   };
   // A capital's country gives it away, so it only shows as a hint.
   const noun = it.set === 'capitals' ? (hinted ? `capital of ${theName(it.country?.name ?? '')}` : 'capital') : it.set === 'cities' && it.country ? `city in ${theName(it.country.name)}` : it.kind.toLowerCase();
+  const elev = it.place?.elev ? ` · ${it.place.elev.toLocaleString()} m` : '';
   return (
     <GameFrame
       title="Pin Drop"
@@ -99,7 +105,7 @@ export function PinDrop({ cfg, data, exit, again }: GameProps) {
         r.result ? (
           <>
             <Feedback tone={r.result.ok ? 'good' : 'bad'} icon="pin">
-              {r.result.detail === 'inside' ? 'Right on it' : <><b>{r.result.detail}</b> away</>} · <b>{r.result.score}</b> points
+              {r.result.detail === 'inside' ? 'Right on it' : <><b>{r.result.detail}</b> away</>} · <b>{r.result.score}</b> points{elev}
             </Feedback>
             <button className="btn block" onClick={next}>Next <Icon name="next" /></button>
           </>
@@ -279,10 +285,11 @@ export function ShapeUp({ cfg, data, exit, again }: GameProps) {
   }, [cfg.set]);
   const [groups] = useState(() => {
     const rand = seeded(cfg.seed);
-    const its = roundItems(data, { ...cfg, n: Math.max(4, cfg.n) }, rand);
+    const want = Math.max(4, Math.ceil(cfg.n / 4) * 4);
+    const its = roundItems(data, { ...cfg, n: want }, rand);
     const out: Item[][] = [];
     for (let i = 0; i + 4 <= its.length; i += 4) out.push(its.slice(i, i + 4));
-    if (!out.length) out.push(its);
+    if (!out.length && its.length) out.push(its);
     return out.map((g) => ({ items: g, names: shuffle(g, rand) }));
   });
   const [gi, setGi] = useState(0);
@@ -292,6 +299,8 @@ export function ShapeUp({ cfg, data, exit, again }: GameProps) {
   const [selShape, setSelShape] = useState<Item | null>(null);
   const [wrong, setWrong] = useState<string[]>([]);
   const [results, setResults] = useState<Result[]>([]);
+  const wrongTimer = useRef(0);
+  useEffect(() => () => clearTimeout(wrongTimer.current), []);
   const g = groups[gi];
   const geoOf = (it: Item) => (it.shape === 'country' ? hi?.get(it.id) ?? shapes?.countries.get(it.id) : shapes?.physical.get(it.id));
   const groupDone = g && g.items.every((it) => matched.has(it.key));
@@ -306,7 +315,8 @@ export function ShapeUp({ cfg, data, exit, again }: GameProps) {
     } else {
       setMissed((m) => new Set(m).add(selName.key).add(selShape.key));
       setWrong([selName.key, selShape.key]);
-      setTimeout(() => setWrong([]), 600);
+      clearTimeout(wrongTimer.current);
+      wrongTimer.current = window.setTimeout(() => setWrong([]), 600);
     }
     setSelName(null);
     setSelShape(null);
@@ -322,7 +332,7 @@ export function ShapeUp({ cfg, data, exit, again }: GameProps) {
       onClose={exit}
       footer={
         groupDone ? (
-          <button className="btn block" onClick={() => { setGi(gi + 1); setMatched(new Set()); }}>
+          <button className="btn block" onClick={() => { clearTimeout(wrongTimer.current); setGi(gi + 1); setMatched(new Set()); setMissed(new Set()); setSelName(null); setSelShape(null); setWrong([]); }}>
             {gi + 1 < groups.length ? <>Next set <Icon name="next" /></> : 'See results'}
           </button>
         ) : (

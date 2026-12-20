@@ -81,10 +81,14 @@ export function CrossSection({ cfg, exit, again }: GameProps) {
         cands.push(profile(t, c, d, 60));
       }
       const chosen: number[][] = [truth];
-      for (const c of cands) {
+      for (const thresh of [0.09, 0.04, 0]) {
+        for (const c of cands) {
+          if (chosen.length >= 4) break;
+          if (chosen.includes(c)) continue;
+          const nc = norm(c, t.min, t.max);
+          if (chosen.every((x) => gap(norm(x, t.min, t.max), nc) > thresh)) chosen.push(c);
+        }
         if (chosen.length >= 4) break;
-        const nc = norm(c, t.min, t.max);
-        if (chosen.every((x) => gap(norm(x, t.min, t.max), nc) > 0.09)) chosen.push(c);
       }
       const opts = shuffle(chosen, rand);
       return { t, a, b, opts, answer: opts.indexOf(truth) };
@@ -696,8 +700,8 @@ function TrueCompare({ a, b, na, nb }: { a: Geo; b: Geo; na: string; nb: string 
             <rect width={W} height={H} fill="#FBFAF7" />
             <path d={geoPath(pa)(a) ?? ''} fill={A_COL} opacity={0.9} />
             <path d={geoPath(pb)(b) ?? ''} fill={HI} opacity={0.9} />
-            <text x={ca[0]} y={side ? 24 : ca[1] - (ha * k) / 2 - 8} textAnchor="middle" className="sizelab">{na}</text>
-            <text x={cb[0]} y={side ? 24 : cb[1] - (hb * k) / 2 - 8} textAnchor="middle" className="sizelab">{nb}</text>
+            <text x={ca[0]} y={side ? 24 : Math.max(20, ca[1] - (ha * k) / 2 - 8)} textAnchor="middle" className="sizelab">{na}</text>
+            <text x={cb[0]} y={side ? 24 : Math.max(20, cb[1] - (hb * k) / 2 - 8)} textAnchor="middle" className="sizelab">{nb}</text>
           </svg>
         );
       }}
@@ -707,6 +711,7 @@ function TrueCompare({ a, b, na, nb }: { a: Geo; b: Geo; na: string; nb: string 
 
 /* ------------------------------------------------------------ Coordinates */
 
+export const wrapLon = (x: number) => ((((x + 180) % 360) + 360) % 360) - 180;
 const fmtLat = (x: number) => (x === 0 ? '0°' : `${Math.abs(x)}°${x > 0 ? 'N' : 'S'}`);
 const fmtLon = (x: number) => (x === 0 || Math.abs(x) === 180 ? `${Math.abs(x)}°` : `${Math.abs(x)}°${x > 0 ? 'E' : 'W'}`);
 const fmtLL = (p: LonLat) => `${fmtLat(p[1])}, ${fmtLon(p[0])}`;
@@ -720,19 +725,35 @@ const GRID_LABELS: Scene['labels'] = [
   ...[-60, -30, 30, 60].flatMap((lat) => Array.from({ length: 6 }, (_, i) => -165 + i * 60).map((lon) => ({ at: [lon, lat + 3] as LonLat, text: fmtLat(lat), color: '#4A5563', size: 14 }))),
 ];
 
+export function coordOptions(at: LonLat, rand: Rand): LonLat[] {
+  const seen = new Set<string>([fmtLL(at)]);
+  const cands: LonLat[] = [
+    [at[0], -at[1] || 15],
+    [wrapLon(-at[0] || 20), at[1]],
+    [wrapLon(at[0] + (rand() < 0.5 ? 25 : -25)), Math.max(-70, Math.min(70, at[1] + (rand() < 0.5 ? 15 : -15)))],
+    [wrapLon(at[0] + (rand() < 0.5 ? -35 : 35)), Math.max(-70, Math.min(70, at[1] + (rand() < 0.5 ? -20 : 20)))],
+    [wrapLon(at[0] + 45), at[1]],
+  ];
+  const wrong: LonLat[] = [];
+  for (const w of cands) {
+    const key = fmtLL(w);
+    if (!seen.has(key)) {
+      seen.add(key);
+      wrong.push(w);
+    }
+    if (wrong.length === 3) break;
+  }
+  return shuffle([at, ...wrong], rand);
+}
+
 export function Coordinates({ cfg, data, exit, again }: GameProps) {
   const [qs] = useState(() => {
     const rand = seeded(cfg.seed);
     const pool = shuffle(data.cities.filter((c) => c.capital || c.pop >= 3e6), rand);
     return pool.slice(0, cfg.n).map((c, i) => {
-      const at: LonLat = [Math.round(c.at[0]), Math.round(c.at[1])];
+      const at: LonLat = [wrapLon(Math.round(c.at[0])), Math.round(c.at[1])];
       const kind: 'place' | 'read' = cfg.mode === 'read' ? 'read' : cfg.mode === 'place' ? 'place' : i % 2 ? 'read' : 'place';
-      const wrong: LonLat[] = [
-        [at[0], -at[1] || 10],
-        [-at[0] || 20, at[1]],
-        [at[0] + (rand() < 0.5 ? 25 : -25), Math.max(-70, Math.min(70, at[1] + (rand() < 0.5 ? 15 : -15)))],
-      ];
-      const opts = shuffle([at, ...wrong], rand);
+      const opts = coordOptions(at, rand);
       return { c, at, kind, opts };
     });
   });

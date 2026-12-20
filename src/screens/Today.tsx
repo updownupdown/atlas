@@ -4,10 +4,12 @@ import { useData } from '../data/useAtlas';
 import { counts, useProgressVersion } from '../store/progress';
 import { useSettings } from '../store/settings';
 import { Icon } from '../ui/Icon';
+import { MasteryBar } from '../ui/kit';
 import { go } from '../lib/router';
 import { useDailyStatus, today, prettyDate } from '../store/daily';
 import type { AtlasData } from '../data/atlas';
 import { REGIONS, GAMES } from '../games/registry';
+import { openSettings } from './Settings';
 
 /** Today: the day's shared puzzles and a suggestion for what to explore next. */
 export function Today() {
@@ -21,6 +23,9 @@ export function Today() {
           <h1>Today</h1>
           <p>{prettyDate(today())}</p>
         </div>
+        <button className="iconbtn" aria-label="Settings" onClick={openSettings}>
+          <Icon name="sliders" />
+        </button>
       </div>
       <DailyList />
       <NextUp data={data} territories={settings.territories} v={v} />
@@ -31,7 +36,7 @@ export function Today() {
 function NextUp({ data, territories, v }: { data: AtlasData; territories: boolean; v: number }) {
   const next = useMemo(() => {
     const all = items(data, 'countries', territories);
-    let best: { region: string; known: number; total: number; score: number } | null = null;
+    let best: { region: string; known: number; total: number; c: ReturnType<typeof counts>; score: number } | null = null;
     for (const r of REGIONS) {
       const list = all.filter((it) => it.country!.region === r);
       if (!list.length) continue;
@@ -41,7 +46,7 @@ function NextUp({ data, territories, v }: { data: AtlasData; territories: boolea
       const left = (list.length - known) / list.length;
       // keep going where you started, otherwise the region with the most to discover
       const score = left > 0 ? (started ? 2 : 1) + left : 0;
-      if (!best || score > best.score) best = { region: r, known, total: list.length, score };
+      if (!best || score > best.score) best = { region: r, known, total: list.length, c, score };
     }
     return best;
   }, [data, territories, v]);
@@ -56,9 +61,10 @@ function NextUp({ data, territories, v }: { data: AtlasData; territories: boolea
           </span>
           <div className="grow">
             <div style={{ fontSize: 18, fontWeight: 600 }}>Countries of {next.region}</div>
-            <div className="muted num">
+            <div className="muted num" style={{ marginBottom: 6 }}>
               {next.known} of {next.total} known
             </div>
+            <MasteryBar c={next.c} total={next.total} />
           </div>
         </div>
         <button className="btn block" style={{ marginTop: 14 }} onClick={() => go(`setup/find-it?set=countries&region=${next.region}`)}>

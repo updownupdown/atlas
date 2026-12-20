@@ -11,7 +11,13 @@ export interface Settings {
 const DEFAULTS: Settings = { view: 'globe', territories: false, hints: true, mapStyle: 'terrain' };
 const KEY = 'atlas.settings';
 const store = typeof localStorage === 'undefined' ? null : localStorage;
-let cur: Settings = { ...DEFAULTS, ...(JSON.parse(store?.getItem(KEY) || '{}') as Partial<Settings>) };
+let saved: Partial<Settings> = {};
+try {
+  saved = JSON.parse(store?.getItem(KEY) || '{}') as Partial<Settings>;
+} catch {
+  saved = {};
+}
+let cur: Settings = { ...DEFAULTS, ...saved };
 const subs = new Set<() => void>();
 
 export function getSettings() {

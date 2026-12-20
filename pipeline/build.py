@@ -487,6 +487,57 @@ os.remove(os.path.join(OUT, 'physical-rest.json'))
 print('wrote physical.json', os.path.getsize(os.path.join(OUT, 'physical.json')) // 1024, 'KB')
 mapshaper([('depth', bathy)], 'depth.json', '1.2%', 1e4)
 
+# post-processing accuracy fixes for missing/misaligned capitals, aliases, casing, and strait joins
+CAP_AT_FIX = {
+    'BEN': [2.628, 6.497], 'BDI': [29.925, -3.428], 'GNQ': [10.824, 1.592],
+    'NRU': [166.931, -0.547], 'PSE': [35.203, 31.903], 'SSD': [31.582, 4.859],
+    'TZA': [35.752, -6.163], 'ZAF': [28.227, -25.705],
+}
+ALT_ADD = {
+    'CPV': ['Cabo Verde'], 'CZE': ['Czech Republic'], 'GNQ': ['Malabo'], 'TUR': ['Turkey'],
+}
+CAP_FIX = {
+    'SWZ': ['Mbabane', 'Lobamba'], 'MNG': ['Ulaanbaatar', 'Ulan Bator'],
+}
+CAP_ADD = {'BOL': 'La Paz', 'LKA': 'Sri Jayawardenepura Kotte'}
+LAYER_RENAME = {
+    'horn of Africa': 'Horn of Africa', 'Pamir mountains': 'Pamir Mountains',
+    'Amazon basin': 'Amazon Basin', 'Atlantic coastal plain': 'Atlantic Coastal Plain',
+    'Congo basin': 'Congo Basin', 'Murray–Darling basin': 'Murray–Darling Basin',
+    'Pontic-Caspian steppe': 'Pontic-Caspian Steppe', 'Indian subcontinent': 'Indian Subcontinent',
+}
+LAYER_ALT = {
+    'lk:nyanza': ('Lake Victoria', ['Victoria', 'Nyanza', 'Victoria Nyanza']),
+    'lk:eyre-north': ('Lake Eyre', ['Kati Thanda', 'Eyre North']),
+}
+JOINS_FIX = {
+    'Strait of Gibraltar': ['Atlantic Ocean', 'Mediterranean Sea'],
+    'Yucatán Channel': ['Caribbean Sea', 'Gulf of Mexico'],
+    "M'Clure Strait": ['Beaufort Sea', 'Arctic Ocean'],
+}
+for c in countries:
+    if c['id'] in CAP_AT_FIX:
+        c['capitalAt'] = CAP_AT_FIX[c['id']]
+    for a in ALT_ADD.get(c['id'], []):
+        if a not in c['alt'] and c['name'] != a:
+            c['alt'].append(a)
+    c['alt'] = sorted(set(c['alt']))
+    if c['id'] in CAP_FIX:
+        c['capital'] = CAP_FIX[c['id']]
+    if c['id'] in CAP_ADD and CAP_ADD[c['id']] not in c['capital']:
+        c['capital'].append(CAP_ADD[c['id']])
+for c in cities:
+    c['name'] = re.sub(r'\s+', ' ', c['name']).strip()
+for lname, lst in layers.items():
+    for it in lst:
+        if it['id'] in LAYER_ALT:
+            it['name'], it['alt'] = LAYER_ALT[it['id']]
+        else:
+            it['name'] = LAYER_RENAME.get(re.sub(r'\s+', ' ', it['name']).strip(), re.sub(r'\s+', ' ', it['name']).strip())
+for s in layers['straits']:
+    if s['name'] in JOINS_FIX:
+        s['joins'] = JOINS_FIX[s['name']]
+
 for k, v in layers.items():
     print(k, len(v))
 print('joins sample', [(s['name'], s['joins']) for s in layers['straits']])

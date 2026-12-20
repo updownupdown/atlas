@@ -56,18 +56,23 @@ export default function GameHost({ id }: { id: string }) {
   const [seed, setSeed] = useState(newSeed);
   const daily = q.get('daily') ?? undefined;
   const cfg = useMemo(
-    () => ({
-      set: ((q.get('set') as SetKey) || def?.defaultSet || 'countries') as SetKey,
-      n: def?.defaultN ?? 6,
-      territories: settings.territories,
-      region: q.get('region') || undefined,
-      mode: q.get('mode') || def?.defaultMode,
-      pack: q.get('pack') || undefined,
-      packSet: q.get('pset') || undefined,
-      daily,
-      seed,
-    }),
-    [seed, q.toString()],
+    () => {
+      const rawN = Number(q.get('n'));
+      const n = Number.isFinite(rawN) && q.get('n') !== null ? rawN : (def?.defaultN ?? 6);
+      return {
+        set: ((q.get('set') as SetKey) || def?.defaultSet || 'countries') as SetKey,
+        n,
+        territories: settings.territories,
+        region: q.get('region') || undefined,
+        mode: q.get('mode') || def?.defaultMode,
+        pack: q.get('pack') || undefined,
+        packSet: q.get('pset') || undefined,
+        curated: q.get('curated') || undefined,
+        daily,
+        seed,
+      };
+    },
+    [seed, q.toString(), settings.territories, def?.defaultN, def?.defaultSet, def?.defaultMode, daily],
   );
   const Comp = COMPONENTS[id];
   const pack = q.get('pack') || undefined;

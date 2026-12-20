@@ -47,10 +47,12 @@ export function highlight(it: Item, colour = HI, opts: { label?: boolean; fillAl
 export function merge(...parts: Partial<Scene>[]): Scene {
   const out: Scene = { land: true, depth: true };
   const fills: ((id: string) => string | undefined)[] = [];
+  const strokes: ((id: string) => string | undefined)[] = [];
   for (const p of parts) {
     for (const [k, v] of Object.entries(p)) {
       if (v === undefined) continue;
       if (k === 'countryFill') fills.push(v as (id: string) => string | undefined);
+      else if (k === 'countryStroke') strokes.push(v as (id: string) => string | undefined);
       else if (Array.isArray(v)) (out as Record<string, unknown>)[k] = [...(((out as Record<string, unknown>)[k] as unknown[]) ?? []), ...v];
       else (out as Record<string, unknown>)[k] = v;
     }
@@ -59,6 +61,14 @@ export function merge(...parts: Partial<Scene>[]): Scene {
     out.countryFill = (id) => {
       for (let i = fills.length - 1; i >= 0; i--) {
         const c = fills[i](id);
+        if (c) return c;
+      }
+      return undefined;
+    };
+  if (strokes.length)
+    out.countryStroke = (id) => {
+      for (let i = strokes.length - 1; i >= 0; i--) {
+        const c = strokes[i](id);
         if (c) return c;
       }
       return undefined;

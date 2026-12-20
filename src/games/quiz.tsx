@@ -63,7 +63,7 @@ export function NameAll({ cfg, data, exit, again }: GameProps) {
   const hint = usePickHint(remaining);
   const scene = useMemo(
     () => merge(poolScene(pool, data, (it) => (found.has(it.key) ? GOOD : gaveUp ? BAD : it.name === hint.name ? HI : undefined), !!(cfg.region || cfg.pack))),
-    [pool, found, gaveUp, data, hint.name],
+    [pool, found, gaveUp, data, hint.name, cfg.region, cfg.pack],
   );
 
   const submit = (_it: Item | null, raw: string) => {
@@ -183,15 +183,20 @@ export function FindIt({ cfg, data, exit, again }: GameProps) {
     return merge(...parts);
   }, [pool, data, hits, r.result, r.q, tapped, aimed]);
 
+  const fitTimer = useRef(0);
+  useEffect(() => () => clearTimeout(fitTimer.current), []);
+
   if (r.done) return <Summary title="Find It" results={r.results} exit={exit} again={again} />;
   const q = r.q!;
   const finish = (ok: boolean, grade?: 1 | 2 | 3 | 4) => {
     record(q.key, ok, grade);
     setHits((h) => new Map(h).set(q.key, ok));
     r.answer({ name: q.name, ok });
-    if (!ok) setTimeout(() => map.current?.fitBox(itemBox(q, 900)), 250);
+    clearTimeout(fitTimer.current);
+    if (!ok) fitTimer.current = window.setTimeout(() => map.current?.fitBox(itemBox(q, 900)), 250);
   };
   const advance = () => {
+    clearTimeout(fitTimer.current);
     setOutside('');
     setTapped(null);
     setTries(0);
@@ -285,7 +290,7 @@ function AnswerStep({
   const opts = useMemo(() => {
     const from = pool.length >= 8 ? [...pool, ...extra] : [...pool, ...extra, ...items(data, q.set, true)];
     return closeChoices(q, from, 4, data);
-  }, [q]);
+  }, [q, pool, extra, data]);
   return <Choices options={opts} label={(o) => label(o)} onPick={(o) => onDone(o.key === q.key || o.name === q.name, label(o))} columns={2} />;
 }
 

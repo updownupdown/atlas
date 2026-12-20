@@ -132,7 +132,8 @@ export function Bearing({ cfg, data, exit, again }: GameProps) {
     setBad('');
     const gs = [...st.guesses, { id: c.id }];
     const w = c.id === target.id;
-    save({ guesses: gs }, w || gs.length >= max, w, w ? `Found in ${gs.length} of ${max}` : `It was ${target.name}`);
+    const finished = w || gs.length >= max;
+    save({ guesses: gs }, finished, w, w ? `Found in ${gs.length} of ${max}` : finished ? `It was ${target.name}` : `${gs.length} of ${max} guesses so far`);
   };
   const outline = hi?.get(target.id) ?? shapes?.countries.get(target.id);
   return (
@@ -311,7 +312,8 @@ export function Clues({ cfg, data, exit, again }: GameProps) {
     setBad('');
     const gs = [...st.guesses, { id: c.id }];
     const w = c.id === target.id;
-    save({ guesses: gs }, w || gs.length >= max, w, w ? `Found in ${gs.length} of ${max}` : `It was ${target.name}`);
+    const finished = w || gs.length >= max;
+    save({ guesses: gs }, finished, w, w ? `Found in ${gs.length} of ${max}` : finished ? `It was ${target.name}` : `${gs.length} of ${max} guesses so far`);
   };
   return (
     <GameFrame

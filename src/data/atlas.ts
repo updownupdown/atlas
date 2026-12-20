@@ -35,6 +35,7 @@ export interface Place {
   countries: string[];
   joins?: string[];
   pop?: number;
+  elev?: number;
 }
 
 export interface City {

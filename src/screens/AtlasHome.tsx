@@ -105,6 +105,9 @@ export function AtlasHome() {
           <button className="iconbtn glassbtn" aria-label="Zoom out" onClick={() => { const vw = map.current!.view(); map.current!.flyTo(vw.center, vw.zoom / 1.8, 350); }}>
             <Icon name="minus" />
           </button>
+          <button className="iconbtn glassbtn" aria-label="Reset view" onClick={() => map.current!.flyTo([10, 28], settings.view === 'flat' ? 1 : 0.95, 650)}>
+            <Icon name="locate" size={20} />
+          </button>
         </div>
       </div>
 

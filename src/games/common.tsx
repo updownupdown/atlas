@@ -2,6 +2,7 @@ import { useMemo, useState, type ReactNode } from 'react';
 import type { AtlasData, Country, LonLat } from '../data/atlas';
 import { items as setItems, setDef, type Item, type SetKey } from '../data/sets';
 import { packItems, packMeta } from '../data/packs';
+import { curatedDef, curatedItems } from '../data/curated';
 import { mastery, pickKeys, type Mastery } from '../store/progress';
 import { GameFrame } from '../ui/kit';
 import { Icon } from '../ui/Icon';
@@ -18,6 +19,8 @@ export interface GameConfig {
   /** a pack and one of its sets, in place of the world set */
   pack?: string;
   packSet?: string;
+  /** a curated collection id, in place of the full set */
+  curated?: string;
   /** YYYY-MM-DD for the shared daily puzzle */
   daily?: string;
   seed: string;
@@ -58,9 +61,10 @@ export function byId(data: AtlasData) {
   return m;
 }
 
-type PoolCfg = { set: SetKey; territories: boolean; region?: string; mode?: string; pack?: string; packSet?: string };
+type PoolCfg = { set: SetKey; territories: boolean; region?: string; mode?: string; pack?: string; packSet?: string; curated?: string };
 
 export function poolFor(data: AtlasData, cfg: PoolCfg) {
+  if (cfg.curated) return curatedItems(data, cfg.curated);
   if (cfg.pack && cfg.packSet) return packItems(data, cfg.pack, cfg.packSet);
   // Flag Call picks countries, territories or both itself
   const flagMode = cfg.set === 'flags' ? cfg.mode : undefined;
@@ -204,14 +208,16 @@ export function midpoint(a: LonLat, b: LonLat): LonLat {
   return [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
 }
 
-/** The area a round's map should show: the pack's, the region's, or none. */
+/** The area a round's map should show: the curated set's, the pack's, the region's, or none. */
 export function cfgBox(cfg: GameConfig, box: (r: string) => [number, number, number, number] | undefined, pool: Item[], union: (p: Item[]) => [number, number, number, number] | null) {
+  if (cfg.curated) return curatedDef(cfg.curated)?.box ?? null;
   if (cfg.pack) return packMeta(cfg.pack)?.box ?? union(pool);
   return cfg.region ? box(cfg.region) ?? union(pool) : null;
 }
 
 /** "Lakes of Canada", "Rivers of Europe" or "Countries" */
 export function cfgLabel(cfg: GameConfig) {
+  if (cfg.curated) return curatedDef(cfg.curated)?.name ?? setDef(cfg.set).label;
   if (cfg.pack) {
     const m = packMeta(cfg.pack);
     const s = m?.sets.find((x) => x.key === cfg.packSet);

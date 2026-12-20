@@ -150,9 +150,16 @@ import { currentDetail, detailVersion } from './terrainDetail';
 
 const URL_ = `${import.meta.env.BASE_URL}data/terrain-4096.webp`;
 
+const UNIFORMS = ['res', 'dpr', 'kind', 'tr', 'k', 'rot', 'c0', 'tex', 'dtex', 'dOn', 'dN', 'dOrg', 'dSize', 'dEx', 'dCs'] as const;
+type UniformName = (typeof UNIFORMS)[number];
+
 let gl: WebGL2RenderingContext | null = null;
 let dtex: WebGLTexture | null = null;
+let baseTex: WebGLTexture | null = null;
+let baseImg: HTMLImageElement | null = null;
+let uLoc: Record<UniformName, WebGLUniformLocation | null> | null = null;
 let dVer = -1;
+let lastKey = '';
 let cv: HTMLCanvasElement | null = null;
 let prog: WebGLProgram | null = null;
 let ready = false;
@@ -160,44 +167,100 @@ let failed = false;
 let loading = false;
 const waiting = new Set<() => void>();
 
+function cacheUniforms(context: WebGL2RenderingContext, program: WebGLProgram) {
+  const map = {} as Record<UniformName, WebGLUniformLocation | null>;
+  for (const name of UNIFORMS) map[name] = context.getUniformLocation(program, name);
+  return map;
+}
+
+function uploadBase(context: WebGL2RenderingContext, img: HTMLImageElement) {
+  if (baseTex) context.deleteTexture(baseTex);
+  const t = context.createTexture();
+  context.activeTexture(context.TEXTURE0);
+  context.bindTexture(context.TEXTURE_2D, t);
+  context.texImage2D(context.TEXTURE_2D, 0, context.RGBA, context.RGBA, context.UNSIGNED_BYTE, img);
+  context.generateMipmap(context.TEXTURE_2D);
+  context.texParameteri(context.TEXTURE_2D, context.TEXTURE_MIN_FILTER, context.LINEAR_MIPMAP_LINEAR);
+  context.texParameteri(context.TEXTURE_2D, context.TEXTURE_MAG_FILTER, context.LINEAR);
+  context.texParameteri(context.TEXTURE_2D, context.TEXTURE_WRAP_S, context.REPEAT);
+  context.texParameteri(context.TEXTURE_2D, context.TEXTURE_WRAP_T, context.CLAMP_TO_EDGE);
+  const aniso = context.getExtension('EXT_texture_filter_anisotropic');
+  if (aniso) context.texParameterf(context.TEXTURE_2D, aniso.TEXTURE_MAX_ANISOTROPY_EXT, 4);
+  baseTex = t;
+}
+
+function setupGL(): boolean {
+  if (!cv) return false;
+  gl = cv.getContext('webgl2', { premultipliedAlpha: true, antialias: false, alpha: true, preserveDrawingBuffer: false });
+  if (!gl) return false;
+  const sh = (type: number, src: string) => {
+    const s = gl!.createShader(type)!;
+    gl!.shaderSource(s, src);
+    gl!.compileShader(s);
+    if (!gl!.getShaderParameter(s, gl!.COMPILE_STATUS)) throw new Error(gl!.getShaderInfoLog(s) || 'shader');
+    return s;
+  };
+  // with close-up relief if this device's GPU takes it, plain otherwise
+  const build = (detail: boolean) => {
+    const pr = gl!.createProgram()!;
+    const vs = sh(gl!.VERTEX_SHADER, VERT);
+    const fs = sh(gl!.FRAGMENT_SHADER, `#version 300 es\n${detail ? '#define DETAIL 1\n' : ''}${FRAG}`);
+    gl!.attachShader(pr, vs);
+    gl!.attachShader(pr, fs);
+    gl!.linkProgram(pr);
+    gl!.deleteShader(vs);
+    gl!.deleteShader(fs);
+    if (!gl!.getProgramParameter(pr, gl!.LINK_STATUS)) throw new Error('link');
+    return pr;
+  };
+  try {
+    prog = build(true);
+  } catch {
+    prog = build(false);
+  }
+  gl.useProgram(prog);
+  uLoc = cacheUniforms(gl, prog);
+  gl.uniform1i(uLoc.tex, 0);
+  gl.uniform1i(uLoc.dtex, 1);
+  const buf = gl.createBuffer();
+  gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+  gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
+  const loc = gl.getAttribLocation(prog, 'p');
+  gl.enableVertexAttribArray(loc);
+  gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
+  dtex = null;
+  dVer = -1;
+  lastKey = '';
+  if (baseImg) uploadBase(gl, baseImg);
+  return true;
+}
+
 function init(): boolean {
   if (gl || failed) return !!gl;
   try {
     cv = document.createElement('canvas');
-    gl = cv.getContext('webgl2', { premultipliedAlpha: true, antialias: false, alpha: true });
-    if (!gl) throw new Error('no webgl2');
-    const sh = (type: number, src: string) => {
-      const s = gl!.createShader(type)!;
-      gl!.shaderSource(s, src);
-      gl!.compileShader(s);
-      if (!gl!.getShaderParameter(s, gl!.COMPILE_STATUS)) throw new Error(gl!.getShaderInfoLog(s) || 'shader');
-      return s;
-    };
-    // with close-up relief if this device's GPU takes it, plain otherwise
-    const build = (detail: boolean) => {
-      const pr = gl!.createProgram()!;
-      gl!.attachShader(pr, sh(gl!.VERTEX_SHADER, VERT));
-      gl!.attachShader(pr, sh(gl!.FRAGMENT_SHADER, `#version 300 es\n${detail ? '#define DETAIL 1\n' : ''}${FRAG}`));
-      gl!.linkProgram(pr);
-      if (!gl!.getProgramParameter(pr, gl!.LINK_STATUS)) throw new Error('link');
-      return pr;
-    };
-    try {
-      prog = build(true);
-    } catch {
-      prog = build(false);
-    }
-    gl.useProgram(prog);
-    const buf = gl.createBuffer();
-    gl.bindBuffer(gl.ARRAY_BUFFER, buf);
-    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
-    const loc = gl.getAttribLocation(prog, 'p');
-    gl.enableVertexAttribArray(loc);
-    gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
-    cv.addEventListener('webglcontextlost', () => {
-      failed = true;
+    cv.addEventListener('webglcontextlost', (e) => {
+      e.preventDefault();
       gl = null;
+      prog = null;
+      uLoc = null;
+      baseTex = null;
+      dtex = null;
+      dVer = -1;
+      lastKey = '';
     });
+    cv.addEventListener('webglcontextrestored', () => {
+      try {
+        if (setupGL() && baseImg) {
+          ready = true;
+          waiting.forEach((f) => f());
+          waiting.clear();
+        }
+      } catch {
+        failed = true;
+      }
+    });
+    if (!setupGL()) throw new Error('no webgl2');
     return true;
   } catch {
     failed = true;
@@ -212,23 +275,19 @@ function load() {
   const img = new Image();
   img.decoding = 'async';
   img.onload = () => {
-    if (!gl) return;
-    const t = gl.createTexture();
-    gl.bindTexture(gl.TEXTURE_2D, t);
-    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, img);
-    gl.generateMipmap(gl.TEXTURE_2D);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.REPEAT);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
-    const aniso = gl.getExtension('EXT_texture_filter_anisotropic');
-    if (aniso) gl.texParameterf(gl.TEXTURE_2D, aniso.TEXTURE_MAX_ANISOTROPY_EXT, 4);
+    baseImg = img;
+    if (!gl) {
+      loading = false;
+      return;
+    }
+    uploadBase(gl, img);
     ready = true;
     waiting.forEach((f) => f());
     waiting.clear();
   };
   img.onerror = () => {
     failed = true;
+    loading = false;
   };
   img.src = URL_;
 }
@@ -246,31 +305,40 @@ export function terrainAvailable() {
   return init();
 }
 
+export function terrainKey(v: TerrainView) {
+  return `${v.kind}|${v.w.toFixed(1)}|${v.h.toFixed(1)}|${v.dpr}|${v.translate[0].toFixed(2)}|${v.translate[1].toFixed(2)}|${v.scale.toFixed(3)}|${v.rotate[0].toFixed(4)}|${v.rotate[1].toFixed(4)}|${v.rotate[2].toFixed(4)}|${detailVersion()}`;
+}
+
 /** Paints the terrain for this view and returns the canvas to copy from. */
 export function renderTerrain(v: TerrainView): HTMLCanvasElement | null {
-  if (!gl || !ready || !prog || !cv) return null;
+  if (!gl || !ready || !prog || !cv || !uLoc) return null;
+  const key = terrainKey(v);
   const W = Math.round(v.w * v.dpr), H = Math.round(v.h * v.dpr);
   if (cv.width !== W || cv.height !== H) {
     cv.width = W;
     cv.height = H;
+    lastKey = '';
   }
+  if (key === lastKey) return cv;
+  lastKey = key;
+
   gl.viewport(0, 0, W, H);
   gl.clearColor(0, 0, 0, 0);
   gl.clear(gl.COLOR_BUFFER_BIT);
-  const u = (n: string) => gl!.getUniformLocation(prog!, n);
   const R = Math.PI / 180;
-  gl.uniform2f(u('res'), W, H);
-  gl.uniform1f(u('dpr'), v.dpr);
-  gl.uniform1i(u('kind'), v.kind === 'globe' ? 0 : v.kind === 'azimuthal' ? 1 : 2);
-  gl.uniform2f(u('tr'), v.translate[0], v.translate[1]);
-  gl.uniform1f(u('k'), v.scale);
-  gl.uniform3f(u('rot'), v.rotate[0] * R, v.rotate[1] * R, v.rotate[2] * R);
-  gl.uniform2f(u('c0'), v.c0?.[0] ?? 0, v.c0?.[1] ?? 0);
-  gl.uniform1i(u('tex'), 0);
+  gl.uniform2f(uLoc.res, W, H);
+  gl.uniform1f(uLoc.dpr, v.dpr);
+  gl.uniform1i(uLoc.kind, v.kind === 'globe' ? 0 : v.kind === 'azimuthal' ? 1 : 2);
+  gl.uniform2f(uLoc.tr, v.translate[0], v.translate[1]);
+  gl.uniform1f(uLoc.k, v.scale);
+  gl.uniform3f(uLoc.rot, v.rotate[0] * R, v.rotate[1] * R, v.rotate[2] * R);
+  gl.uniform2f(uLoc.c0, v.c0?.[0] ?? 0, v.c0?.[1] ?? 0);
+
   // close-up relief, when this view has it
   const d = currentDetail();
-  if (d && detailVersion() !== dVer) {
-    dVer = detailVersion();
+  const curVer = detailVersion();
+  if (d && curVer !== dVer) {
+    dVer = curVer;
     if (!dtex) dtex = gl.createTexture();
     gl.activeTexture(gl.TEXTURE1);
     gl.bindTexture(gl.TEXTURE_2D, dtex);
@@ -283,19 +351,13 @@ export function renderTerrain(v: TerrainView): HTMLCanvasElement | null {
     gl.activeTexture(gl.TEXTURE0);
   }
   const on = !!d && !!dtex;
-  gl.uniform1f(u('dOn'), on ? 1 : 0);
+  gl.uniform1f(uLoc.dOn, on ? 1 : 0);
   if (on && d) {
-    gl.activeTexture(gl.TEXTURE1);
-    gl.bindTexture(gl.TEXTURE_2D, dtex);
-    gl.activeTexture(gl.TEXTURE0);
-    gl.uniform1i(u('dtex'), 1);
-    gl.uniform1f(u('dN'), 1 << d.z);
-    gl.uniform2f(u('dOrg'), d.x0, d.y0);
-    gl.uniform2f(u('dSize'), d.w, d.h);
-    gl.uniform1f(u('dEx'), Math.max(1.2, 12 * Math.pow(2, -(d.z - 4) * 0.6)));
-    gl.uniform1f(u('dCs'), d.coarse);
-  } else {
-    gl.uniform1i(u('dtex'), 1);
+    gl.uniform1f(uLoc.dN, 1 << d.z);
+    gl.uniform2f(uLoc.dOrg, d.x0, d.y0);
+    gl.uniform2f(uLoc.dSize, d.w, d.h);
+    gl.uniform1f(uLoc.dEx, Math.max(1.2, 12 * Math.pow(2, -(d.z - 4) * 0.6)));
+    gl.uniform1f(uLoc.dCs, d.coarse);
   }
   gl.drawArrays(gl.TRIANGLES, 0, 3);
   return cv;

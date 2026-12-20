@@ -67,13 +67,16 @@ export function ZoomOut({ cfg, data, exit, again }: GameProps) {
     map.current?.fitBox(boxAround(q.at, views[view]), view === 0 ? 0 : 700);
   }, [view, q, r.result, views]);
   useEffect(() => {
-    if (q && r.result) setTimeout(() => map.current?.fitBox(itemBox(q, Math.max(80, views[Math.min(view, 4)] / 3)), 700), 50);
-  }, [r.result]);
+    if (!q || !r.result) return;
+    const t = window.setTimeout(() => map.current?.fitBox(itemBox(q, Math.max(80, views[Math.min(view, 4)] / 3)), 700), 50);
+    return () => clearTimeout(t);
+  }, [r.result, q, view, views]);
 
   if (r.done)
     return <Summary title="Zoom Out" results={r.results} exit={exit} again={again} score={{ value: `${total} points`, label: `out of ${r.total * 100}` }} />;
   const it = q!;
   const noun = it.set === 'capitals' ? 'capital' : it.set === 'cities' ? 'city' : it.kind.toLowerCase();
+  const elev = it.place?.elev ? ` · ${it.place.elev.toLocaleString()} m` : '';
   const finish = (ok: boolean) => {
     const pts = ok ? ZOOM_POINTS[view] : 0;
     setTotal((t) => t + pts);
@@ -106,9 +109,9 @@ export function ZoomOut({ cfg, data, exit, again }: GameProps) {
           <>
             <Feedback tone={r.result.ok ? 'good' : 'bad'}>
               {r.result.ok ? (
-                <>Yes, <b><W hint={hintFor(cfg.set)}>{it.name}</W></b>, in view {view + 1} · <b>{r.result.score}</b> points</>
+                <>Yes, <b><W hint={hintFor(cfg.set)}>{it.name}</W></b>, in view {view + 1} · <b>{r.result.score}</b> points{elev}</>
               ) : (
-                <>It was <b><W hint={hintFor(cfg.set)}>{it.name}</W></b></>
+                <>It was <b><W hint={hintFor(cfg.set)}>{it.name}</W></b>{elev}</>
               )}
             </Feedback>
             <button className="btn block" onClick={next}>Next <Icon name="next" /></button>

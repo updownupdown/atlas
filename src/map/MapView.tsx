@@ -40,6 +40,8 @@ export interface Pin {
 export interface Scene {
   /** fill colour per country; undefined means plain land */
   countryFill?: (id: string) => string | undefined;
+  /** crisp border stroke colour per country (e.g. for crosshair aim or selection) */
+  countryStroke?: (id: string) => string | undefined;
   borders?: boolean;
   land?: boolean;
   depth?: boolean;
@@ -300,12 +302,21 @@ export const MapView = forwardRef<MapHandle, Props>(function MapView(
       for (const p of list) {
         const g = sh.physical.get(p.id);
         if (!g) continue;
-        ctx.beginPath();
-        path(g);
         const line = g.geometry.type.includes('Line');
+        let fp: Path2D | null = null;
+        let lp: Path2D | null = null;
+        if (gf) {
+          fp = p.fill && !line ? new Path2D() : null;
+          lp = p.stroke || line ? new Path2D() : null;
+          gf.add(g, fp, lp);
+        } else {
+          ctx.beginPath();
+          path(g);
+        }
         if (p.fill && !line) {
           ctx.fillStyle = p.fill;
-          ctx.fill();
+          if (fp) ctx.fill(fp);
+          else ctx.fill();
         }
         if (p.stroke || line) {
           ctx.strokeStyle = p.stroke ?? '#4F8DB5';
@@ -313,7 +324,8 @@ export const MapView = forwardRef<MapHandle, Props>(function MapView(
           ctx.setLineDash(p.dash ?? []);
           ctx.lineJoin = 'round';
           ctx.lineCap = 'round';
-          ctx.stroke();
+          if (lp) ctx.stroke(lp);
+          else ctx.stroke();
           ctx.setLineDash([]);
         }
       }
@@ -393,6 +405,26 @@ export const MapView = forwardRef<MapHandle, Props>(function MapView(
         }
       } else for (const o of outlines) ctx.stroke(o);
 
+      if (sc.countryStroke) {
+        const byStroke = new Map<string, Geo[]>();
+        for (const [id] of sh.countries) {
+          const stc = sc.countryStroke(id);
+          if (!stc) continue;
+          const g = cshape(id)!;
+          const arr = byStroke.get(stc);
+          if (arr) arr.push(g);
+          else byStroke.set(stc, [g]);
+        }
+        ctx.lineJoin = 'round';
+        ctx.lineCap = 'round';
+        ctx.lineWidth = s.zoom > 3 ? 2.4 : 1.8;
+        for (const [stc, list] of byStroke) {
+          const [sf, sl] = shapePath(list, true);
+          ctx.strokeStyle = stc;
+          ctx.stroke(sl ?? sf);
+        }
+      }
+
       // Close up: lakes with a crisp edge, and province and state lines.
       if (s.zoom >= 1.4 && kind !== 'azimuthal') {
         if (detail.current === null) {
@@ -459,19 +491,28 @@ export const MapView = forwardRef<MapHandle, Props>(function MapView(
       ctx.setLineDash([]);
     }
 
-    // sphere rim and soft light
+    // sphere rim and soft directional light for tactile 3D depth
     if (globe) {
       const [cx, cy] = proj.translate();
-      const g = ctx.createRadialGradient(cx - r * 0.35, cy - r * 0.4, r * 0.1, cx, cy, r);
-      g.addColorStop(0, 'rgba(255,255,255,0.22)');
-      g.addColorStop(0.55, 'rgba(255,255,255,0)');
-      g.addColorStop(0.9, 'rgba(31,70,100,0.06)');
-      g.addColorStop(1, 'rgba(31,70,100,0.16)');
+      const g = ctx.createRadialGradient(cx - r * 0.36, cy - r * 0.4, r * 0.06, cx, cy, r);
+      g.addColorStop(0, 'rgba(255,255,255,0.26)');
+      g.addColorStop(0.5, 'rgba(255,255,255,0)');
+      g.addColorStop(0.84, 'rgba(26,64,96,0.05)');
+      g.addColorStop(0.95, 'rgba(26,64,96,0.14)');
+      g.addColorStop(1, 'rgba(20,52,82,0.24)');
       ctx.beginPath();
       ctx.arc(cx, cy, r, 0, Math.PI * 2);
       ctx.fillStyle = g;
       ctx.fill();
-      ctx.strokeStyle = 'rgba(31,95,139,0.18)';
+      // crisp inner Fresnel rim highlight
+      ctx.strokeStyle = 'rgba(255,255,255,0.5)';
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.arc(cx, cy, Math.max(0, r - 0.75), 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.arc(cx, cy, r, 0, Math.PI * 2);
+      ctx.strokeStyle = 'rgba(31,95,139,0.22)';
       ctx.lineWidth = 1;
       ctx.stroke();
     }
@@ -672,7 +713,7 @@ export const MapView = forwardRef<MapHandle, Props>(function MapView(
   }, []);
 
   useEffect(() => {
-    if (shapes) prepack([...shapes.countries.values(), ...shapes.neutral, ...shapes.depth]);
+    if (shapes) prepack([...shapes.countries.values(), ...shapes.neutral, ...shapes.depth, ...shapes.physical.values()]);
   }, [shapes]);
 
   // size
@@ -703,8 +744,9 @@ export const MapView = forwardRef<MapHandle, Props>(function MapView(
     const pts = new Map<number, { x: number; y: number }>();
     let start: { x: number; y: number; t: number } | null = null;
     let moved = false;
-    let pinch: { d: number; z: number } | null = null;
+    let pinch: { d: number; z: number; mx: number; my: number } | null = null;
     let last = { x: 0, y: 0, t: 0 };
+    let wheelTimer = 0;
 
     const degPerPx = () => {
       const p = makeProj();
@@ -715,7 +757,7 @@ export const MapView = forwardRef<MapHandle, Props>(function MapView(
       const s = st.current;
       const k = degPerPx();
       const lat0 = s.center[1];
-      const coslat = props.current.projection === 'globe' ? 1 : Math.max(0.3, Math.cos((lat0 * Math.PI) / 180));
+      const coslat = Math.max(props.current.projection === 'globe' ? 0.25 : 0.3, Math.cos((lat0 * Math.PI) / 180));
       s.center = [((s.center[0] - (dx * k) / coslat + 540) % 360) - 180, Math.max(-85, Math.min(85, lat0 + dy * k))];
     };
 
@@ -741,7 +783,12 @@ export const MapView = forwardRef<MapHandle, Props>(function MapView(
         moved = false;
       } else if (pts.size === 2 && props.current.interactive) {
         const [a, b] = [...pts.values()];
-        pinch = { d: Math.hypot(a.x - b.x, a.y - b.y), z: st.current.zoom };
+        pinch = {
+          d: Math.max(1, Math.hypot(a.x - b.x, a.y - b.y)),
+          z: st.current.zoom,
+          mx: (a.x + b.x) / 2,
+          my: (a.y + b.y) / 2,
+        };
         moved = true;
       }
     };
@@ -757,7 +804,11 @@ export const MapView = forwardRef<MapHandle, Props>(function MapView(
       if (pts.size === 2 && pinch) {
         const [a, b] = [...pts.values()];
         const d = Math.hypot(a.x - b.x, a.y - b.y);
-        s.zoom = clampZoom((pinch.z * d) / pinch.d);
+        const mx = (a.x + b.x) / 2, my = (a.y + b.y) / 2;
+        if (d > 0) s.zoom = clampZoom((pinch.z * d) / pinch.d);
+        panBy(mx - pinch.mx, my - pinch.my);
+        pinch.mx = mx;
+        pinch.my = my;
         s.dragging = true;
         schedule();
         return;
@@ -817,6 +868,16 @@ export const MapView = forwardRef<MapHandle, Props>(function MapView(
       if (props.current.projection === 'globe' && geoDistance(p, st.current.center) > Math.PI / 2) return;
       cb(p, hitTest(p, x, y, proj));
     };
+    const dblclick = (e: MouseEvent) => {
+      if (!props.current.interactive) return;
+      const r = el.getBoundingClientRect();
+      const x = e.clientX - r.left, y = e.clientY - r.top;
+      const proj = makeProj();
+      const p = proj.invert?.([x, y]) as LonLat | null;
+      if (!p || isNaN(p[0])) return;
+      if (props.current.projection === 'globe' && geoDistance(p, st.current.center) > Math.PI / 2) return;
+      flyTo(p, clampZoom(st.current.zoom * 1.9), 360);
+    };
     hitAt.current = (p, x, y, proj) => hitTest(p, x, y, proj);
     const hitTest = (p: LonLat, x: number, y: number, proj: GeoProjection): string | undefined => {
       const sh = props.current.shapes;
@@ -851,21 +912,24 @@ export const MapView = forwardRef<MapHandle, Props>(function MapView(
       s.anim++;
       s.zoom = clampZoom(s.zoom * Math.exp(-e.deltaY * 0.0015));
       schedule();
-      clearTimeout((wheel as unknown as { t: number }).t);
-      (wheel as unknown as { t: number }).t = window.setTimeout(maybeHi, 200);
+      clearTimeout(wheelTimer);
+      wheelTimer = window.setTimeout(maybeHi, 200);
     };
     el.addEventListener('pointerdown', down);
     el.addEventListener('pointermove', move);
     el.addEventListener('pointerup', up);
     el.addEventListener('pointercancel', up);
     el.addEventListener('lostpointercapture', up);
+    el.addEventListener('dblclick', dblclick);
     el.addEventListener('wheel', wheel, { passive: false });
     return () => {
+      clearTimeout(wheelTimer);
       el.removeEventListener('pointerdown', down);
       el.removeEventListener('pointermove', move);
       el.removeEventListener('pointerup', up);
       el.removeEventListener('pointercancel', up);
       el.removeEventListener('lostpointercapture', up);
+      el.removeEventListener('dblclick', dblclick);
       el.removeEventListener('wheel', wheel);
     };
   }, []);

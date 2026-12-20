@@ -167,15 +167,24 @@ export const AIM_LINE = '#1F5F8B';
 
 /** The part of a scene that marks what is under the crosshair, without naming it. */
 export function aimPart(it: Item): Partial<Scene> {
-  if (it.shape === 'country' && it.set !== 'capitals') return { countryFill: (id) => (id === it.id ? AIM_FILL : undefined) };
+  if (it.shape === 'country' && it.set !== 'capitals')
+    return {
+      countryFill: (id) => (id === it.id ? AIM_FILL : undefined),
+      countryStroke: (id) => (id === it.id ? AIM_LINE : undefined),
+    };
   if (it.set === 'capitals' || it.shape === 'point') return { pins: [{ at: it.at, color: AIM_LINE, kind: 'ring' }] };
   if (it.shape === 'line') return { physical: [{ id: it.id, stroke: AIM_LINE, width: 4 }] };
   return { physical: [{ id: it.id, fill: AIM_FILL, stroke: AIM_LINE, width: it.set === 'straits' ? 6 : 2 }] };
 }
 
-/** Shades the country under the crosshair. */
+/** Shades and outlines the country under the crosshair. */
 export function aimCountry(id: string | undefined): Partial<Scene> {
-  return id ? { countryFill: (c) => (c === id ? AIM_FILL : undefined) } : {};
+  return id
+    ? {
+        countryFill: (c) => (c === id ? AIM_FILL : undefined),
+        countryStroke: (c) => (c === id ? AIM_LINE : undefined),
+      }
+    : {};
 }
 
 /**

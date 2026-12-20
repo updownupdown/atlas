@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { seeded } from '../lib/rand';
 import { hills, landform, LANDFORMS, flowPath, sight, at, grad, bearingDeg, profile } from './terrain';
+import { wrapLon, coordOptions } from './games';
 
 describe('terrain', () => {
   it('makes every landform with sane heights', () => {
@@ -45,5 +46,24 @@ describe('terrain', () => {
     }
     expect(seen).toBeGreaterThan(5);
     expect(hidden).toBeGreaterThan(20);
+  });
+  it('wraps longitudes and produces 4 unique coordinate options', () => {
+    expect(wrapLon(190)).toBe(-170);
+    expect(wrapLon(-190)).toBe(170);
+    expect(wrapLon(0)).toBe(0);
+    const rand = seeded('coords');
+    for (const pt of [[179, 0], [-178, -10], [0, 0], [10, 50], [-165, 65]] as [number, number][]) {
+      const opts = coordOptions(pt, rand);
+      expect(opts.length).toBe(4);
+      expect(opts).toContainEqual(pt);
+      const keys = opts.map((o) => `${o[0]},${o[1]}`);
+      expect(new Set(keys).size).toBe(4);
+      for (const [lon, lat] of opts) {
+        expect(lon).toBeGreaterThanOrEqual(-180);
+        expect(lon).toBeLessThanOrEqual(180);
+        expect(lat).toBeGreaterThanOrEqual(-90);
+        expect(lat).toBeLessThanOrEqual(90);
+      }
+    }
   });
 });

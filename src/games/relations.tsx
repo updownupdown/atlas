@@ -102,15 +102,19 @@ export function FurtherNorth({ cfg, data, exit, again }: GameProps) {
     const pool = data.cities.filter((c) => (c.big || c.capital) && ok(c.country));
     const dirs: Dir[] = cfg.mode === 'ns' ? ['north', 'south'] : cfg.mode === 'ew' ? ['east', 'west'] : ['north', 'north', 'south', 'east', 'west'];
     const out: { a: City; b: City; dir: Dir; opts: City[] }[] = [];
+    const seen = new Set<string>();
     let guard = 0;
     while (out.length < cfg.n && guard++ < 5000) {
       const a = pick(pool, rand), b = pick(pool, rand);
       if (a === b || a.country === b.country) continue;
+      const pk = a.id < b.id ? `${a.id}|${b.id}` : `${b.id}|${a.id}`;
+      if (seen.has(pk)) continue;
       const dir = pick<Dir>(dirs, rand);
       const dLat = Math.abs(a.at[1] - b.at[1]), dLon = Math.abs(a.at[0] - b.at[0]);
       if (dir === 'north' || dir === 'south') {
         if (dLat < 0.8 || dLat > 12) continue;
       } else if (dLon < 1.5 || dLon > 40) continue;
+      seen.add(pk);
       out.push({ a, b, dir, opts: shuffle([a, b], rand) });
     }
     return out;
@@ -230,9 +234,12 @@ export function makeLineQs(data: AtlasData, shapes: Shapes, n: number, rand: Ran
   const bigs = data.cities.filter((c) => c.big);
   const ids = byId(data);
   const out: LineQ[] = [];
+  const seen = new Set<string>();
   let guard = 0;
-  while (out.length < n && guard++ < 400) {
+  while (out.length < n && guard++ < 600) {
     const a = pick(bigs, rand), b = pick(bigs, rand);
+    const pk = a.id < b.id ? `${a.id}|${b.id}` : `${b.id}|${a.id}`;
+    if (seen.has(pk)) continue;
     const d = km(a.at, b.at);
     if (a.country === b.country || d < lo || d > hi) continue;
     const path = arc(a.at, b.at, Math.round(d / 25));
@@ -251,6 +258,7 @@ export function makeLineQs(data: AtlasData, shapes: Shapes, n: number, rand: Ran
       .sort((x, y) => x.d - y.d)
       .slice(0, 8);
     if (near.length < 3) continue;
+    seen.add(pk);
     const opts = shuffle([answer, ...sample(near, 3, rand).map((x) => x.c.id)], rand);
     out.push({ a, b, path, crossed, answer, opts });
   }
@@ -403,10 +411,13 @@ export function BorderRun({ cfg, data, exit, again }: GameProps) {
       r.answer({ name: `${cur.a.name} to ${cur.b.name}`, ok: used === best, detail: `${used} crossings, best ${best}` });
     }
   };
+  const giveUpTimer = useRef(0);
+  useEffect(() => () => clearTimeout(giveUpTimer.current), []);
   const giveUp = () => {
     setGaveUp(true);
     const box = unionBox(cur.best.map((id) => ids.get(id)).filter((c): c is NonNullable<typeof c> => !!c).map((c) => ({ at: c.at })));
-    if (box) setTimeout(() => map.current?.fitBox(box), 60);
+    clearTimeout(giveUpTimer.current);
+    if (box) giveUpTimer.current = window.setTimeout(() => map.current?.fitBox(box), 60);
     r.answer({ name: `${cur.a.name} to ${cur.b.name}`, ok: false, detail: `best ${cur.best.length - 1}` });
   };
   return (
@@ -422,7 +433,7 @@ export function BorderRun({ cfg, data, exit, again }: GameProps) {
             <Feedback tone={r.result.ok ? 'good' : 'bad'}>
               {gaveUp ? <>One shortest route: <b>{cur.best.map((id) => ids.get(id)?.name).join(' → ')}</b></> : r.result.ok ? <>Shortest route, <b>{steps}</b> crossings</> : <>You made it in {steps}. The shortest takes <b>{cur.best.length - 1}</b>: {cur.best.map((id) => ids.get(id)?.name).join(' → ')}</>}
             </Feedback>
-            <button className="btn block" onClick={() => { setGaveUp(false); setMsg(''); r.next(); }}>Next <Icon name="next" /></button>
+            <button className="btn block" onClick={() => { clearTimeout(giveUpTimer.current); setGaveUp(false); setMsg(''); r.next(); }}>Next <Icon name="next" /></button>
           </>
         ) : (
           <>
@@ -486,7 +497,7 @@ export function NeighbourRing({ cfg, data, exit, again }: GameProps) {
     return merge({
       borders: true,
       countryFill: (id) => (id === q.id ? HI : found.has(id) ? GOOD : miss.has(id) ? '#E7B4AC' : (gaveUp && ns.has(id)) || id === hintId ? '#F2C46D' : id === aimId && !r.result ? AIM_FILL : undefined),
-      markers: data.countries.filter((c) => c.size < 75 && c.main).map((c) => ({ id: c.id, at: c.at, fill: c.id === q.id ? HI : found.has(c.id) ? GOOD : '#FBFAF6' })),
+      markers: data.countries.filter((c) => c.size < 75 && (c.main || ns.has(c.id))).map((c) => ({ id: c.id, at: c.at, fill: c.id === q.id ? HI : found.has(c.id) ? GOOD : '#FBFAF6' })),
       labels: [...found].map((id) => ({ at: ids.get(id)!.at, text: ids.get(id)!.name, size: 14 })),
     });
   }, [q, found, misses, gaveUp, hintId, aimId, r.result]);
@@ -585,8 +596,19 @@ export function makeJoinQs(data: AtlasData, n: number, rand: Rand, mode?: string
     const on = new Set(rv.countries);
     const ring = [...new Set(rv.countries.flatMap((c) => ids.get(c)?.neighbours ?? []))].filter((c) => !on.has(c) && ids.get(c)?.main);
     if (ring.length < 2) continue;
-    const extra = sample(ring, Math.max(2, 6 - correct.length - 0), rand).slice(0, 6 - correct.length);
-    qs.push({ kind: 'river', place: rv, correct: correct.map((c) => ids.get(c)!.name), opts: shuffle([...correct, ...extra].map((c) => ids.get(c)!.name), rand) });
+    const needExtra = Math.max(0, 6 - correct.length);
+    const extraIds = [...sample(ring, needExtra, rand)];
+    if (extraIds.length < needExtra) {
+      const reg = ids.get(rv.countries[0])?.region;
+      const used = new Set([...on, ...extraIds]);
+      const fallback = mains(data)
+        .filter((c) => !used.has(c.id) && (!reg || c.region === reg))
+        .sort((a, b) => km(a.at, rv.at) - km(b.at, rv.at))
+        .slice(0, 8)
+        .map((c) => c.id);
+      extraIds.push(...sample(fallback, needExtra - extraIds.length, rand));
+    }
+    qs.push({ kind: 'river', place: rv, correct: correct.map((c) => ids.get(c)!.name), opts: shuffle([...correct, ...extraIds].map((c) => ids.get(c)!.name), rand) });
   }
   const kind = mode === 'straits' ? 'strait' : mode === 'rivers' ? 'river' : null;
   return sample(kind ? qs.filter((q) => q.kind === kind) : qs, n, rand);
