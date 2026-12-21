@@ -1,14 +1,20 @@
 // Close-up terrain. The world picture is about 10 km a pixel, which looks soft
-// once the map is zoomed in. For a close view this fetches elevation tiles for
-// just the area on screen (Terrarium tiles, public domain data, served from
-// AWS), joins them into one elevation picture, and hands it to the terrain
-// shader, which adds the fine relief on top of the world picture.
+// once the map is zoomed in. For closer views this fetches elevation tiles for
+// the area on screen (Terrarium tiles, public domain data, served from AWS),
+// stitches them into a single-channel elevation texture plus a tiny coarse
+// reference grid, and keeps the previous zoom/area alive as a seamless fallback
+// while panning or zooming so quality stays high with minimal transitions.
 
 export const TILE_URL = 'https://s3.amazonaws.com/elevation-tiles-prod/terrarium/';
-const MISSING = -30000;
-const MAX_TILES = 30;
-const MIN_Z = 5;
+export const MISSING = -30000;
+const MIN_Z = 4;
 const MAX_Z = 11;
+const FAIL_RETRY_MS = 30_000;
+const TILE_TIMEOUT_MS = 12_000;
+
+const isCoarsePointer = () => typeof matchMedia !== 'undefined' && matchMedia('(pointer: coarse)').matches;
+const maxTiles = () => (isCoarsePointer() ? 24 : 30);
+const maxCached = () => (isCoarsePointer() ? 140 : 220);
 
 export interface DetailArea {
   z: number;
@@ -20,20 +26,33 @@ export interface DetailArea {
   need?: { x0: number; y0: number; nx: number; ny: number };
 }
 
-/** Elevation for one area, two values a texel: the detail, and a blurred copy at the world picture's scale. */
+/** Single-channel elevation biased by `baseElev` for crisp R16F precision, plus a tiny coarse reference grid. */
 export interface DetailData extends DetailArea {
   w: number;
   h: number;
-  rg: Float32Array;
+  /** elevation minus baseElev (or MISSING when missing) */
+  e: Float32Array;
+  /** raw elevation in metres (used by GPU when R32F linear filtering is supported) */
+  raw: Float32Array;
+  /** bias subtracted from valid land elevations so high peaks retain sub-metre precision in R16F */
+  baseElev: number;
+  /** tiny downsampled elevation grid at about the world picture's scale */
+  cw: number;
+  ch: number;
+  coarseElev: Float32Array;
   /** world picture texels per detail texel, as a power of two */
   coarse: number;
 }
 
-const tiles = new Map<string, Float32Array | 'loading' | 'failed'>();
+const tiles = new Map<string, Float32Array>();
+const failedAt = new Map<string, number>();
+const inflight = new Map<string, Promise<void>>();
 const order: string[] = [];
 const listeners = new Set<() => void>();
+
 let want: DetailArea | null = null;
 let have: DetailData | null = null;
+let fallback: DetailData | null = null;
 let version = 0;
 
 export function detailVersion() {
@@ -42,13 +61,18 @@ export function detailVersion() {
 export function currentDetail() {
   return have;
 }
+/** Previous zoom/area kept alive so zooming or panning past the margin stays sharp. */
+export function fallbackDetail() {
+  return fallback;
+}
 export function onDetail(f: () => void) {
   listeners.add(f);
   return () => listeners.delete(f);
 }
 
 const keyOf = (z: number, x: number, y: number) => `${z}/${x}/${y}`;
-const same = (a: DetailArea | null, b: DetailArea | null) => !!a && !!b && a.z === b.z && a.x0 === b.x0 && a.y0 === b.y0 && a.nx === b.nx && a.ny === b.ny;
+const same = (a: DetailArea | null, b: DetailArea | null) =>
+  !!a && !!b && a.z === b.z && a.x0 === b.x0 && a.y0 === b.y0 && a.nx === b.nx && a.ny === b.ny;
 
 function tileY(lat: number, n: number) {
   const l = Math.max(-85.05, Math.min(85.05, lat)) * (Math.PI / 180);
@@ -56,18 +80,21 @@ function tileY(lat: number, n: number) {
 }
 
 /**
- * Works out which tiles a view needs. lons and lats are sample points across
- * the screen; pxPerKm is screen pixels per km at the centre.
+ * Works out which tiles a view needs. `pts` are sample points across the
+ * screen; `pxPerKm` is screen pixels per km at the centre.
  */
 export function areaFor(center: [number, number], pts: [number, number][], pxPerKm: number): DetailArea | null {
-  if (!pts.length) return null;
+  if (!pts.length || !Number.isFinite(pxPerKm) || pxPerKm <= 0) return null;
   const cos = Math.max(0.2, Math.cos((center[1] * Math.PI) / 180));
-  // one tile texel to about one screen pixel
+  // Aim for roughly one tile texel per screen pixel
   let z = Math.ceil(Math.log2((pxPerKm * 40075 * cos) / 256));
   if (z < MIN_Z) return null;
   z = Math.min(z, MAX_Z);
-  // longitudes unwrapped around the centre, so an area across 180° stays whole
-  let lo0 = Infinity, lo1 = -Infinity, la0 = Infinity, la1 = -Infinity;
+  // Unwrap longitudes around the centre so areas crossing the 180° line stay whole
+  let lo0 = Infinity;
+  let lo1 = -Infinity;
+  let la0 = Infinity;
+  let la1 = -Infinity;
   for (const [lo, la] of pts) {
     let d = lo - center[0];
     d = ((d + 540) % 360) - 180;
@@ -77,30 +104,71 @@ export function areaFor(center: [number, number], pts: [number, number][], pxPer
     la0 = Math.min(la0, la);
     la1 = Math.max(la1, la);
   }
+  const limit = maxTiles();
   for (; z >= MIN_Z; z--) {
     const n = 1 << z;
-    const x0 = Math.floor(((lo0 + 180) / 360) * n), x1 = Math.floor(((lo1 + 180) / 360) * n);
-    const y0 = Math.max(0, Math.floor(tileY(la1, n))), y1 = Math.min(n - 1, Math.floor(tileY(la0, n)));
-    const nx = x1 - x0 + 1, ny = y1 - y0 + 1;
-    // a tile of margin all round, so a pan stays inside the sharp area
-    const py0 = Math.max(0, y0 - 1), py1 = Math.min(n - 1, y1 + 1);
-    const pnx = Math.min(n, nx + 2), pny = py1 - py0 + 1;
-    if (pnx * pny <= MAX_TILES && pnx <= 12 && pny <= 12) return { z, x0: nx + 2 <= n ? x0 - 1 : x0, y0: py0, nx: pnx, ny: pny, need: { x0, y0, nx, ny } };
-    if (nx * ny <= MAX_TILES && nx <= 12 && ny <= 12 && nx <= n) return { z, x0, y0, nx, ny };
+    const x0 = Math.floor(((lo0 + 180) / 360) * n);
+    const x1 = Math.floor(((lo1 + 180) / 360) * n);
+    const y0 = Math.max(0, Math.floor(tileY(la1, n)));
+    const y1 = Math.min(n - 1, Math.floor(tileY(la0, n)));
+    const nx = x1 - x0 + 1;
+    const ny = y1 - y0 + 1;
+    // Pad by a tile on every side so small pans remain inside the sharp texture
+    const py0 = Math.max(0, y0 - 1);
+    const py1 = Math.min(n - 1, y1 + 1);
+    const pnx = Math.min(n, nx + 2);
+    const pny = py1 - py0 + 1;
+    if (pnx * pny <= limit && pnx <= 12 && pny <= 12) {
+      return { z, x0: nx + 2 <= n ? x0 - 1 : x0, y0: py0, nx: pnx, ny: pny, need: { x0, y0, nx, ny } };
+    }
+    if (nx * ny <= limit && nx <= 12 && ny <= 12 && nx <= n) {
+      return { z, x0, y0, nx, ny };
+    }
   }
   return null;
 }
 
+function touchLRU(k: string) {
+  const idx = order.indexOf(k);
+  if (idx >= 0) order.splice(idx, 1);
+  order.push(k);
+  const cap = maxCached();
+  while (order.length > cap) {
+    const old = order.shift()!;
+    tiles.delete(old);
+  }
+}
+
 function loadTile(z: number, x: number, y: number): Promise<void> {
   const n = 1 << z;
-  const k = keyOf(z, x, y);
-  if (tiles.has(k)) return Promise.resolve();
-  tiles.set(k, 'loading');
   const xx = ((x % n) + n) % n;
-  return new Promise((done) => {
+  const k = keyOf(z, xx, y);
+  if (tiles.has(k)) {
+    touchLRU(k);
+    return Promise.resolve();
+  }
+  const fAt = failedAt.get(k);
+  if (fAt && Date.now() - fAt < FAIL_RETRY_MS) return Promise.resolve();
+  const running = inflight.get(k);
+  if (running) return running;
+
+  const p = new Promise<void>((resolve) => {
+    let settled = false;
+    const finish = () => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(to);
+      inflight.delete(k);
+      resolve();
+    };
     const img = new Image();
     img.crossOrigin = 'anonymous';
     img.decoding = 'async';
+    const to = window.setTimeout(() => {
+      failedAt.set(k, Date.now());
+      img.src = '';
+      finish();
+    }, TILE_TIMEOUT_MS);
     img.onload = () => {
       try {
         const c = document.createElement('canvas');
@@ -109,88 +177,145 @@ function loadTile(z: number, x: number, y: number): Promise<void> {
         ctx.drawImage(img, 0, 0);
         const px = ctx.getImageData(0, 0, 256, 256).data;
         const e = new Float32Array(256 * 256);
-        for (let i = 0; i < e.length; i++) e[i] = px[i * 4] * 256 + px[i * 4 + 1] + px[i * 4 + 2] / 256 - 32768;
+        for (let i = 0; i < e.length; i++) {
+          e[i] = px[i * 4] * 256 + px[i * 4 + 1] + px[i * 4 + 2] / 256 - 32768;
+        }
+        failedAt.delete(k);
         tiles.set(k, e);
-        order.push(k);
-        // keep memory in check: about 120 tiles at most
-        while (order.length > 120) tiles.delete(order.shift()!);
+        touchLRU(k);
       } catch {
-        tiles.set(k, 'failed');
+        failedAt.set(k, Date.now());
       }
-      done();
+      finish();
     };
     img.onerror = () => {
-      tiles.set(k, 'failed');
-      done();
+      failedAt.set(k, Date.now());
+      finish();
     };
     img.src = `${TILE_URL}${z}/${xx}/${y}.png`;
   });
+  inflight.set(k, p);
+  return p;
 }
 
-/** Box blur along rows (step 1) or columns (step w), radius r, in place via a scratch line. */
-function blur(a: Float32Array, w: number, h: number, r: number, horizontal: boolean) {
-  const len = horizontal ? w : h, lines = horizontal ? h : w;
-  const tmp = new Float32Array(len);
-  for (let L = 0; L < lines; L++) {
-    const at = (i: number) => (horizontal ? L * w + i : i * w + L) * 2 + 1;
+/** Light box blur on the tiny coarse grid only (sub-millisecond on phones). */
+function blurGrid(a: Float32Array, w: number, h: number, r: number) {
+  if (r < 1) return;
+  const tmp = new Float32Array(Math.max(w, h));
+  for (let y = 0; y < h; y++) {
     let sum = 0;
-    const get = (i: number) => a[at(Math.max(0, Math.min(len - 1, i)))];
-    for (let i = -r; i <= r; i++) sum += get(i);
-    for (let i = 0; i < len; i++) {
-      tmp[i] = sum / (2 * r + 1);
-      sum += get(i + r + 1) - get(i - r);
+    const row = y * w;
+    for (let i = -r; i <= r; i++) sum += a[row + Math.max(0, Math.min(w - 1, i))];
+    for (let x = 0; x < w; x++) {
+      tmp[x] = sum / (2 * r + 1);
+      sum += a[row + Math.min(w - 1, x + r + 1)] - a[row + Math.max(0, x - r)];
     }
-    for (let i = 0; i < len; i++) a[at(i)] = tmp[i];
+    for (let x = 0; x < w; x++) a[row + x] = tmp[x];
+  }
+  for (let x = 0; x < w; x++) {
+    let sum = 0;
+    for (let i = -r; i <= r; i++) sum += a[Math.max(0, Math.min(h - 1, i)) * w + x];
+    for (let y = 0; y < h; y++) {
+      tmp[y] = sum / (2 * r + 1);
+      sum += a[Math.min(h - 1, y + r + 1) * w + x] - a[Math.max(0, y - r) * w + x];
+    }
+    for (let y = 0; y < h; y++) a[y * w + x] = tmp[y];
   }
 }
 
-function build(a: DetailArea): DetailData {
-  const w = a.nx * 256, h = a.ny * 256;
-  const rg = new Float32Array(w * h * 2);
+export function buildDetail(a: DetailArea, getTile: (z: number, x: number, y: number) => Float32Array | undefined): DetailData {
+  const w = a.nx * 256;
+  const h = a.ny * 256;
+  const raw = new Float32Array(w * h);
   const n = 1 << a.z;
-  for (let ty = 0; ty < a.ny; ty++)
+
+  // First pass: stitch raw elevation and compute land mean for R16F bias
+  let sumLand = 0;
+  let countLand = 0;
+  for (let ty = 0; ty < a.ny; ty++) {
     for (let tx = 0; tx < a.nx; tx++) {
-      const t = tiles.get(keyOf(a.z, (((a.x0 + tx) % n) + n) % n, a.y0 + ty));
-      const e = t instanceof Float32Array ? t : null;
+      const tile = getTile(a.z, (((a.x0 + tx) % n) + n) % n, a.y0 + ty);
       for (let y = 0; y < 256; y++) {
-        const row = (ty * 256 + y) * w + tx * 256;
+        const dstRow = (ty * 256 + y) * w + tx * 256;
+        if (!tile) {
+          raw.fill(MISSING, dstRow, dstRow + 256);
+          continue;
+        }
+        const srcRow = y * 256;
         for (let x = 0; x < 256; x++) {
-          const v = e ? e[y * 256 + x] : MISSING;
-          rg[(row + x) * 2] = v;
-          // land below sea level reads as 0 for the blurred copy, like the world picture
-          rg[(row + x) * 2 + 1] = v === MISSING ? 0 : Math.max(v, 0);
+          const v = tile[srcRow + x];
+          raw[dstRow + x] = v;
+          if (v > 0) {
+            sumLand += v;
+            countLand++;
+          }
         }
       }
     }
-  // blurred copy at about the world picture's scale (4096 texels round the world)
-  const coarse = Math.max(0, a.z + 8 - 12);
-  const r = Math.max(1, Math.round((1 << coarse) / 2));
-  for (let pass = 0; pass < 2; pass++) {
-    blur(rg, w, h, r, true);
-    blur(rg, w, h, r, false);
   }
-  return { ...a, w, h, rg, coarse: 1 << coarse };
+
+  // Bias valid values around the scene's average land height so fp16 keeps sharp precision even in the Himalayas
+  const baseElev = countLand > 0 ? Math.round(sumLand / countLand) : 0;
+  const e = new Float32Array(w * h);
+  for (let i = 0; i < raw.length; i++) {
+    const v = raw[i];
+    e[i] = v < -20000 ? MISSING : v - baseElev;
+  }
+
+  // Build tiny coarse grid (~1/coarse of full size) instead of blurring millions of pixels
+  const coarsePow = Math.max(0, a.z + 8 - 12);
+  const coarse = 1 << coarsePow;
+  const step = Math.max(4, Math.min(32, coarse * 2));
+  const cw = Math.max(2, Math.ceil(w / step));
+  const ch = Math.max(2, Math.ceil(h / step));
+  const coarseElev = new Float32Array(cw * ch);
+  for (let cy = 0; cy < ch; cy++) {
+    const yStart = cy * step;
+    const yEnd = Math.min(h, yStart + step);
+    for (let cx = 0; cx < cw; cx++) {
+      const xStart = cx * step;
+      const xEnd = Math.min(w, xStart + step);
+      let s = 0;
+      let c = 0;
+      for (let y = yStart; y < yEnd; y += 2) {
+        const row = y * w;
+        for (let x = xStart; x < xEnd; x += 2) {
+          const v = raw[row + x];
+          if (v > -20000) {
+            s += Math.max(0, v);
+            c++;
+          }
+        }
+      }
+      coarseElev[cy * cw + cx] = c ? s / c : 0;
+    }
+  }
+  blurGrid(coarseElev, cw, ch, 1);
+
+  return { ...a, w, h, e, raw, baseElev, cw, ch, coarseElev, coarse };
 }
 
 let timer = 0;
-/** Whether area a holds every tile of area b (same zoom; x wraps round the world). */
+
+/** Whether area `a` holds every tile of area `b` (same zoom; x wraps round the world). */
 function covers(a: DetailArea, b: DetailArea) {
   const n = 1 << a.z;
   const dx = (((b.x0 - a.x0) % n) + n) % n;
   return b.y0 >= a.y0 && b.y0 + b.ny <= a.y0 + a.ny && dx + b.nx <= a.nx;
 }
-/** Asks for detail for this area. The shader gets it once every tile has come back. */
+
+/** Asks for detail for this area. Keeps existing detail live until every tile arrives. */
 export function wantDetail(a: DetailArea | null) {
   if (!a) {
     want = null;
+    clearTimeout(timer);
     return;
   }
   if (same(a, want) || same(a, have)) {
     want = a;
     return;
   }
-  // The sharp area already on screen still covers this view at the same
-  // detail: keep it, so small pans don't fetch and swap the picture
+  // Already covered at the same zoom: keep rendering immediately with zero flicker or fetch
   if (have && have.z === a.z && covers(have, { z: a.z, ...(a.need ?? a) })) {
     want = have;
     clearTimeout(timer);
@@ -198,24 +323,32 @@ export function wantDetail(a: DetailArea | null) {
   }
   want = a;
   clearTimeout(timer);
-  // wait for the map to settle a moment before fetching
+  // Short settle keeps panning snappy while avoiding unnecessary fetches during fast flicks
   timer = window.setTimeout(() => {
     const target = want;
     if (!target) return;
     const n = 1 << target.z;
     const jobs: Promise<void>[] = [];
-    for (let ty = 0; ty < target.ny; ty++)
-      for (let tx = 0; tx < target.nx; tx++) jobs.push(loadTile(target.z, (((target.x0 + tx) % n) + n) % n, target.y0 + ty));
+    for (let ty = 0; ty < target.ny; ty++) {
+      for (let tx = 0; tx < target.nx; tx++) {
+        jobs.push(loadTile(target.z, (((target.x0 + tx) % n) + n) % n, target.y0 + ty));
+      }
+    }
     Promise.all(jobs).then(() => {
       if (!same(target, want)) return;
-      // all tiles failed: nothing to add (offline, say)
       let any = false;
-      for (let ty = 0; ty < target.ny && !any; ty++)
-        for (let tx = 0; tx < target.nx && !any; tx++) any = tiles.get(keyOf(target.z, (((target.x0 + tx) % n) + n) % n, target.y0 + ty)) instanceof Float32Array;
+      for (let ty = 0; ty < target.ny && !any; ty++) {
+        for (let tx = 0; tx < target.nx && !any; tx++) {
+          any = tiles.has(keyOf(target.z, (((target.x0 + tx) % n) + n) % n, target.y0 + ty));
+        }
+      }
       if (!any) return;
-      have = build(target);
+      const next = buildDetail(target, (z, x, y) => tiles.get(keyOf(z, (((x % (1 << z)) + (1 << z)) % (1 << z)), y)));
+      if (have && have.z !== next.z) fallback = have;
+      else if (have && !covers(next, { z: have.z, ...(have.need ?? have) })) fallback = have;
+      have = next;
       version++;
       listeners.forEach((f) => f());
     });
-  }, 220);
+  }, 90);
 }

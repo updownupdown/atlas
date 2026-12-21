@@ -92,17 +92,66 @@ interface Props {
 }
 
 const C = {
-  sea: '#D3E6EF',
-  seaShelf: '#E2EEF3',
-  seaDeep: '#C2DAE7',
+  // Plain mode: clearly darker water than cream land (#FAF7EF), softer borders
+  sea: '#80B1CF',
+  seaShelf: '#A2CBE0',
+  seaDeep: '#6599BC',
+  lake: '#70A7C8',
   land: '#FAF7EF',
-  border: '#CDBFA5',
-  shore: 'rgba(255,255,255,0.7)',
-  coast: '#9DB3C1',
+  border: '#C6B79C',
+  shore: 'rgba(210,232,244,0.52)',
+  coast: 'rgba(34,74,104,0.34)',
   neutral: '#EEEAE0',
-  grat: 'rgba(31,95,139,0.07)',
+  grat: 'rgba(24,64,96,0.08)',
+  gratTerr: 'rgba(255,255,255,0.11)',
   relief: 'rgba(150,120,80,0.16)',
+  // Terrain mode: classic Swiss/NatGeo darker ocean & lakes so water is unmistakable
+  tSeaShelf: '#8BBAD4',
+  tSeaMid: '#6FA1C4',
+  tSeaDeep: '#5388AD',
+  tLake: '#639DC2',
+  tShoreGlow: 'rgba(184,224,242,0.22)',
+  tShoreInner: 'rgba(206,235,248,0.17)',
+  tCoast: 'rgba(24,58,86,0.30)',
+  tLakeLine: 'rgba(24,58,86,0.26)',
+  tBorder: 'rgba(92,76,54,0.38)',
 };
+
+const majorLakesCache = new WeakMap<Shapes, Geo[]>();
+function getMajorLakes(sh: Shapes): Geo[] {
+  let list = majorLakesCache.get(sh);
+  if (!list) {
+    list = [];
+    for (const [id, g] of sh.physical) if (id.startsWith('lk:')) list.push(g);
+    majorLakesCache.set(sh, list);
+  }
+  return list;
+}
+
+// depth.json has polar/antimeridian vertices rounded slightly past ±90°/±180°
+// (e.g. 90.00000000000003), which triggers a vertical seam in d3-geo's Equal Earth
+// antimeridian clipper. Clamping safely eliminates the seam.
+const flatDepthCache = new WeakMap<Shapes, Geo[]>();
+function clampCoords(c: unknown): unknown {
+  if (typeof (c as number[])[0] === 'number') {
+    const [x, y] = c as number[];
+    return [Math.max(-179.999, Math.min(179.999, x)), Math.max(-89.999, Math.min(89.999, y))];
+  }
+  return (c as unknown[]).map(clampCoords);
+}
+function getFlatDepth(sh: Shapes): Geo[] {
+  let list = flatDepthCache.get(sh);
+  if (!list) {
+    list = sh.depth.map((g) => ({
+      ...g,
+      geometry: g.geometry.type === 'GeometryCollection'
+        ? g.geometry
+        : ({ ...g.geometry, coordinates: clampCoords(g.geometry.coordinates) } as Geo['geometry']),
+    }));
+    flatDepthCache.set(sh, list);
+  }
+  return list;
+}
 
 const DEG = 180 / Math.PI;
 
@@ -205,11 +254,13 @@ export const MapView = forwardRef<MapHandle, Props>(function MapView(
     const path = geoPath(proj, ctx);
     const globe = kind === 'globe';
     const r = proj.scale();
-    // the terrain picture, drawn on the GPU under the shapes
+    // Render shaded land relief offscreen on the GPU with landOnly so exact
+    // vector coastlines and darker vector water handle every shore crisply.
     let terr = false;
+    let tcv: HTMLCanvasElement | null = null;
     if (sh && sc.terrain !== false && sc.land !== false && getSettings().mapStyle !== 'plain' && terrainReady(schedule)) {
       const rot = proj.rotate() as [number, number, number];
-      const tcv = renderTerrain({
+      tcv = renderTerrain({
         kind,
         w: s.w,
         h: s.h,
@@ -218,6 +269,7 @@ export const MapView = forwardRef<MapHandle, Props>(function MapView(
         scale: r,
         rotate: rot,
         c0: kind === 'flat' ? (geoEqualEarthRaw(0, (s.center[1] * Math.PI) / 180) as [number, number]) : undefined,
+        landOnly: true,
       });
       terr = !!tcv;
       // ask for close-up relief for what's on screen (fetched once the map settles)
@@ -231,29 +283,34 @@ export const MapView = forwardRef<MapHandle, Props>(function MapView(
         const pxKm = kind === 'flat' ? (r * 1.16) / 6371 : r / 6371;
         wantDetail(areaFor(s.center, pts, pxKm));
       }
-      if (tcv && globe) drawAir(ctx, proj, r);
-      if (tcv) ctx.drawImage(tcv, 0, 0, s.w, s.h);
     }
 
-    // sphere
-    if (terr) {
-      // the terrain picture already has the sea
-    } else if (globe) {
+    // Ocean / sphere base (consistent vector water across all zooms — zero pop!)
+    const shelfFill = terr
+      ? sc.depth === false || kind === 'azimuthal'
+        ? C.tSeaMid
+        : C.tSeaShelf
+      : kind === 'azimuthal'
+        ? C.seaShelf
+        : sc.depth === false
+          ? C.sea
+          : C.seaShelf;
+    if (globe) {
       const [cx, cy] = proj.translate();
       drawAir(ctx, proj, r);
       ctx.save();
-      ctx.shadowColor = 'rgba(24,34,46,0.16)';
-      ctx.shadowBlur = 28;
+      ctx.shadowColor = 'rgba(20,34,48,0.20)';
+      ctx.shadowBlur = 30;
       ctx.shadowOffsetY = 10;
       ctx.beginPath();
       ctx.arc(cx, cy, r, 0, Math.PI * 2);
-      ctx.fillStyle = props.current.scene.depth === false ? C.sea : C.seaShelf;
+      ctx.fillStyle = shelfFill;
       ctx.fill();
       ctx.restore();
     } else {
       ctx.beginPath();
       path({ type: 'Sphere' });
-      ctx.fillStyle = kind === 'azimuthal' ? '#FBFAF6' : C.sea;
+      ctx.fillStyle = shelfFill;
       ctx.fill();
     }
 
@@ -265,35 +322,80 @@ export const MapView = forwardRef<MapHandle, Props>(function MapView(
     const shapePath = (list: Iterable<Geo>, withLine = false): [Path2D, Path2D | null] => {
       const tg = performance.now();
       try {
-      const f = new Path2D();
-      const l = withLine && gf ? new Path2D() : null;
-      if (gf) for (const g of list) gf.add(g, f, l);
-      else {
-        const pp = geoPath(proj, f as unknown as CanvasRenderingContext2D);
-        for (const g of list) pp(g);
+        const f = new Path2D();
+        const l = withLine && gf ? new Path2D() : null;
+        if (gf) for (const g of list) gf.add(g, f, l);
+        else {
+          const pp = geoPath(proj, f as unknown as CanvasRenderingContext2D);
+          for (const g of list) pp(g);
+        }
+        return [f, l];
+      } finally {
+        geoMs += performance.now() - tg;
       }
-      return [f, l];
-      } finally { geoMs += performance.now() - tg; }
     };
 
-    if (!terr && sc.depth !== false && kind !== 'azimuthal') {
-      const deep = sh.depth.filter((d) => d.properties.id !== 'd200');
-      const mid = sh.depth.filter((d) => d.properties.id === 'd200');
-      ctx.fillStyle = C.sea;
-      ctx.fill(shapePath(mid)[0]);
-      ctx.fillStyle = C.seaDeep;
-      ctx.fill(shapePath(deep)[0]);
+    // Vector bathymetry with softly feathered contours so depth steps read smoothly
+    if (sc.depth !== false && kind !== 'azimuthal') {
+      const depthSrc = kind === 'flat' ? getFlatDepth(sh) : sh.depth;
+      const deep = depthSrc.filter((d) => d.properties.id !== 'd200');
+      const mid = depthSrc.filter((d) => d.properties.id === 'd200');
+      const [midP] = shapePath(mid);
+      const [deepP] = shapePath(deep);
+      ctx.save();
+      ctx.beginPath();
+      if (globe) {
+        const [cx, cy] = proj.translate();
+        ctx.arc(cx, cy, r, 0, Math.PI * 2);
+      } else {
+        path({ type: 'Sphere' });
+      }
+      ctx.clip();
+      ctx.lineJoin = 'round';
+      ctx.lineCap = 'round';
+      const bScale = globe ? Math.min(1.65, 0.85 + s.zoom * 0.18) : Math.min(1.3, 0.32 + s.zoom * 0.18);
+      const midRgb = terr ? '111,161,196' : '128,177,207';
+      const deepRgb = terr ? '83,136,173' : '101,153,188';
+      // Mid-depth continental shelf drop (d200) — softly feathered in 3 concentric bands
+      if (!s.dragging || s.slow < 3) {
+        ctx.strokeStyle = `rgba(${midRgb},0.10)`;
+        ctx.lineWidth = 18 * bScale;
+        ctx.stroke(midP);
+        ctx.strokeStyle = `rgba(${midRgb},0.17)`;
+        ctx.lineWidth = 10 * bScale;
+        ctx.stroke(midP);
+      }
+      ctx.strokeStyle = `rgba(${midRgb},0.26)`;
+      ctx.lineWidth = 4 * bScale;
+      ctx.stroke(midP);
+      ctx.fillStyle = terr ? C.tSeaMid : C.sea;
+      ctx.fill(midP);
+      // Abyssal deep ocean basins (d3000) — softly feathered in 3 concentric bands
+      if (!s.dragging || s.slow < 3) {
+        ctx.strokeStyle = `rgba(${deepRgb},0.09)`;
+        ctx.lineWidth = 22 * bScale;
+        ctx.stroke(deepP);
+        ctx.strokeStyle = `rgba(${deepRgb},0.15)`;
+        ctx.lineWidth = 12 * bScale;
+        ctx.stroke(deepP);
+      }
+      ctx.strokeStyle = `rgba(${deepRgb},0.24)`;
+      ctx.lineWidth = 5 * bScale;
+      ctx.stroke(deepP);
+      ctx.fillStyle = terr ? C.tSeaDeep : C.seaDeep;
+      ctx.fill(deepP);
+      ctx.restore();
     }
 
     if (sc.graticule) {
       ctx.beginPath();
       path(geoGraticule10());
-      ctx.strokeStyle = C.grat;
-      ctx.lineWidth = 1;
+      ctx.strokeStyle = terr ? C.gratTerr : C.grat;
+      ctx.lineWidth = 0.9;
       ctx.stroke();
     }
 
-    // physical fills drawn under the land (seas, straits)
+    // physical fills drawn under the land (seas, oceans, straits)
     const phys = sc.physical ?? [];
     const isWater = (id: string) => id.startsWith('sea:') || id.startsWith('oc:') || id.startsWith('st:');
     const physUnder = phys.filter((p) => isWater(p.id));
@@ -330,7 +432,6 @@ export const MapView = forwardRef<MapHandle, Props>(function MapView(
         }
       }
     };
-    drawPhys(physUnder);
 
     if (sc.land !== false) {
       // Plain land in one path, coloured countries grouped by colour. Each
@@ -356,54 +457,75 @@ export const MapView = forwardRef<MapHandle, Props>(function MapView(
         groups.push([f, cf]);
         outlines.push(cl ?? cf);
       }
-      // a soft pale line along every shore, like a printed map; the land
-      // fills cover it everywhere but on the sea side of the coast
-      if (kind !== 'azimuthal' && !terr) {
+      const allLand = new Path2D();
+      for (const [, p] of groups) allLand.addPath(p);
+
+      // Build sea clip once for shallow-water glow and delicate sea-side coast edge
+      let sea: Path2D | null = null;
+      if (kind !== 'azimuthal') {
+        sea = new Path2D();
+        sea.rect(-10, -10, s.w + 20, s.h + 20);
+        sea.addPath(allLand);
+        // Subtle shallow coastal water wash on the sea side of every coast & island
+        ctx.save();
+        ctx.clip(sea, 'evenodd');
         ctx.lineJoin = 'round';
-        ctx.strokeStyle = C.shore;
-        ctx.lineWidth = s.zoom > 3 ? 3.2 : 2.4;
+        ctx.strokeStyle = terr ? C.tShoreGlow : C.shore;
+        ctx.lineWidth = terr ? (kind === 'flat' && s.zoom < 2 ? 3.4 : s.zoom > 3 ? 10 : 6.5) : (s.zoom > 3 ? 4.2 : 3.0);
         for (const o of outlines) ctx.stroke(o);
+        if (terr && !s.dragging) {
+          ctx.strokeStyle = C.tShoreInner;
+          ctx.lineWidth = kind === 'flat' && s.zoom < 2 ? 1.6 : s.zoom > 3 ? 3.8 : 2.6;
+          for (const o of outlines) ctx.stroke(o);
+        }
+        ctx.restore();
       }
-      if (terr) {
-        // coloured countries tint the terrain; plain land is left to show it
-        ctx.globalAlpha = 0.58;
+
+      // Draw seas/oceans/straits overlays above bathymetry glow & beneath land
+      drawPhys(physUnder);
+
+      if (terr && tcv) {
+        // Clip GPU shaded relief strictly to exact vector land polygons — zero
+        // coastal bleed, razor-sharp fjords and islands at every zoom level.
+        ctx.save();
+        ctx.clip(allLand);
+        ctx.drawImage(tcv, 0, 0, s.w, s.h);
+        // Coloured countries tint the terrain while preserving hillshade detail
+        ctx.globalAlpha = 0.54;
         for (const [f, p] of groups.slice(1)) {
           ctx.fillStyle = f;
           ctx.fill(p);
         }
         ctx.globalAlpha = 1;
-      } else
+        ctx.restore();
+      } else {
         for (const [f, p] of groups) {
           ctx.fillStyle = f;
           ctx.fill(p);
         }
-      if (sc.relief && !terr) drawRelief(ctx, shapePath, sh);
+        if (sc.relief) drawRelief(ctx, shapePath, sh);
+      }
+
       ctx.lineJoin = 'round';
       if (sc.borders !== false) {
-        ctx.strokeStyle = terr ? 'rgba(120,100,70,0.55)' : C.border;
-        ctx.lineWidth = s.zoom > 3 ? 0.9 : 0.6;
-      } else {
-        // coastline only
-        ctx.strokeStyle = 'rgba(120,140,150,0.35)';
-        ctx.lineWidth = 0.6;
+        ctx.strokeStyle = terr ? C.tBorder : C.border;
+        ctx.lineWidth = s.zoom > 3 ? 0.85 : 0.58;
+        for (const o of outlines) ctx.stroke(o);
       }
-      if (terr) {
-        if (sc.borders !== false) for (const o of outlines) ctx.stroke(o);
-        // A crisp coastline over the terrain picture's soft one. Every outline
-        // is stroked wide but clipped to the sea, so only the coast shows,
-        // never the borders between countries.
-        if (kind !== 'azimuthal') {
-          const sea = new Path2D();
-          sea.rect(-10, -10, s.w + 20, s.h + 20);
-          for (const [, p] of groups) sea.addPath(p);
-          ctx.save();
-          ctx.clip(sea, 'evenodd');
-          ctx.strokeStyle = 'rgba(52,104,140,0.75)';
-          ctx.lineWidth = s.zoom > 3 ? 2.2 : 1.6;
-          for (const o of outlines) ctx.stroke(o);
-          ctx.restore();
-        }
-      } else for (const o of outlines) ctx.stroke(o);
+
+      // Refined, softer coastline edge clipped strictly to the sea side (never borders)
+      if (sea) {
+        ctx.save();
+        ctx.clip(sea, 'evenodd');
+        ctx.strokeStyle = terr ? C.tCoast : C.coast;
+        ctx.lineWidth = s.zoom > 3 ? 1.1 : 0.85;
+        for (const o of outlines) ctx.stroke(o);
+        ctx.restore();
+      } else if (sc.borders === false) {
+        ctx.strokeStyle = terr ? C.tCoast : C.coast;
+        ctx.lineWidth = 0.7;
+        for (const o of outlines) ctx.stroke(o);
+      }
 
       if (sc.countryStroke) {
         const byStroke = new Map<string, Geo[]>();
@@ -425,41 +547,49 @@ export const MapView = forwardRef<MapHandle, Props>(function MapView(
         }
       }
 
-      // Close up: lakes with a crisp edge, and province and state lines.
-      if (s.zoom >= 1.4 && kind !== 'azimuthal') {
-        if (detail.current === null) {
-          detail.current = 'loading';
-          loadDetail()
-            .then((d) => {
-              prepack([...d.adm1, ...d.lakes]);
-              detail.current = d;
-              schedule();
-            })
-            .catch(() => (detail.current = null));
+      // Load high-detail lakes & province lines when zoomed in
+      if (s.zoom >= 1.4 && kind !== 'azimuthal' && detail.current === null) {
+        detail.current = 'loading';
+        loadDetail()
+          .then((d) => {
+            prepack([...d.adm1, ...d.lakes]);
+            detail.current = d;
+            schedule();
+          })
+          .catch(() => (detail.current = null));
+      }
+      const det = detail.current;
+      const hasDet = det && det !== 'loading';
+      if (hasDet && sc.adm1 && s.zoom >= 2.2) {
+        const L = new Path2D();
+        if (gf) for (const g of det.adm1) gf.add(g, null, L);
+        else {
+          const pp = geoPath(proj, L as unknown as CanvasRenderingContext2D);
+          for (const g of det.adm1) pp(g);
         }
-        const det = detail.current;
-        if (det && det !== 'loading') {
-          if (sc.adm1 && s.zoom >= 2.2) {
-            const L = new Path2D();
-            if (gf) for (const g of det.adm1) gf.add(g, null, L);
-            else {
-              const pp = geoPath(proj, L as unknown as CanvasRenderingContext2D);
-              for (const g of det.adm1) pp(g);
-            }
-            ctx.strokeStyle = terr ? 'rgba(95,78,52,0.5)' : 'rgba(140,120,90,0.55)';
-            ctx.lineWidth = s.zoom > 6 ? 1 : 0.75;
-            ctx.setLineDash([4, 3]);
-            ctx.stroke(L);
-            ctx.setLineDash([]);
-          }
-          const [lf] = shapePath(det.lakes);
-          ctx.fillStyle = terr ? '#C4DFEC' : C.sea;
+        ctx.strokeStyle = terr ? 'rgba(95,78,52,0.45)' : 'rgba(140,120,90,0.48)';
+        ctx.lineWidth = s.zoom > 6 ? 0.95 : 0.7;
+        ctx.setLineDash([4, 3]);
+        ctx.stroke(L);
+        ctx.setLineDash([]);
+      }
+
+      // Always draw crisp, darker lakes at every zoom (major lakes globally; all
+      // 854 lakes once zoomed in) so lakes always read clearly as water.
+      if (kind !== 'azimuthal') {
+        const useDetLakes = s.zoom >= 1.4 && hasDet && !(s.slow >= 3 && s.dragging);
+        const lakeList = useDetLakes ? det.lakes : getMajorLakes(sh);
+        if (lakeList.length) {
+          const [lf] = shapePath(lakeList);
+          ctx.fillStyle = terr ? C.tLake : C.lake;
           ctx.fill(lf);
-          ctx.strokeStyle = terr ? 'rgba(52,104,140,0.75)' : C.coast;
-          ctx.lineWidth = terr ? 1 : 0.7;
+          ctx.strokeStyle = terr ? C.tLakeLine : C.coast;
+          ctx.lineWidth = terr ? (s.zoom > 3 ? 0.8 : 0.55) : 0.55;
           ctx.stroke(lf);
         }
       }
+    } else {
+      drawPhys(physUnder);
     }
     drawPhys(physOver);
 
@@ -495,24 +625,24 @@ export const MapView = forwardRef<MapHandle, Props>(function MapView(
     if (globe) {
       const [cx, cy] = proj.translate();
       const g = ctx.createRadialGradient(cx - r * 0.36, cy - r * 0.4, r * 0.06, cx, cy, r);
-      g.addColorStop(0, 'rgba(255,255,255,0.26)');
+      g.addColorStop(0, 'rgba(255,255,255,0.22)');
       g.addColorStop(0.5, 'rgba(255,255,255,0)');
-      g.addColorStop(0.84, 'rgba(26,64,96,0.05)');
-      g.addColorStop(0.95, 'rgba(26,64,96,0.14)');
-      g.addColorStop(1, 'rgba(20,52,82,0.24)');
+      g.addColorStop(0.84, 'rgba(22,56,88,0.05)');
+      g.addColorStop(0.95, 'rgba(20,50,82,0.14)');
+      g.addColorStop(1, 'rgba(18,46,76,0.23)');
       ctx.beginPath();
       ctx.arc(cx, cy, r, 0, Math.PI * 2);
       ctx.fillStyle = g;
       ctx.fill();
       // crisp inner Fresnel rim highlight
-      ctx.strokeStyle = 'rgba(255,255,255,0.5)';
-      ctx.lineWidth = 1.5;
+      ctx.strokeStyle = 'rgba(255,255,255,0.44)';
+      ctx.lineWidth = 1.4;
       ctx.beginPath();
-      ctx.arc(cx, cy, Math.max(0, r - 0.75), 0, Math.PI * 2);
+      ctx.arc(cx, cy, Math.max(0, r - 0.7), 0, Math.PI * 2);
       ctx.stroke();
       ctx.beginPath();
       ctx.arc(cx, cy, r, 0, Math.PI * 2);
-      ctx.strokeStyle = 'rgba(31,95,139,0.22)';
+      ctx.strokeStyle = 'rgba(24,62,92,0.26)';
       ctx.lineWidth = 1;
       ctx.stroke();
     }
